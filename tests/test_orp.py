@@ -199,6 +199,21 @@ class T(unittest.TestCase):
             self.assertEqual({p.name for p in (Path(d) / "skills").iterdir()},
                              {"pick-and-place", orp.RULES_DIR_NAME})
 
+    def test_status_reports_installs_and_missing_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            r = run("status", cwd=d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(files(d), [])  # read-only
+            run("install", "--target", "cursor", "--skills", "motion-planning", cwd=d)
+            r = run("status", "--target", "cursor", "-v", cwd=d)
+            self.assertIn("cursor [project]", r.stdout)
+            self.assertIn("1 skills", r.stdout)
+            self.assertIn("motion-planning", r.stdout)
+            self.assertNotIn("WARNING", r.stdout)
+            (Path(d) / ".cursor/skills/motion-planning/SKILL.md").unlink()
+            self.assertIn("1 installed file(s) are missing", run("status", "--target", "cursor", cwd=d).stdout)
+
     def test_unsupported_scope_rejected(self):
         self.assertEqual(run("install", "--target", "chatgpt", "--scope", "user", "--dry-run").returncode, 2)
         self.assertEqual(run("install", "--target", "antigravity", "--scope", "project", "--dry-run").returncode, 2)

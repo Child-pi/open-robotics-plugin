@@ -6,6 +6,7 @@ Usage:
   orp.py install   --target TARGET [--scope user|project] [--dest DIR]
                    [--skills a,b,c] [--no-deps] [--force] [--dry-run]
   orp.py uninstall --target TARGET [--scope user|project] [--dest DIR]
+  orp.py status    [--target TARGET] [--dest DIR]
 
 Stdlib only. Every install writes a per-target manifest
 (.orp-manifest.<target>.json) so that uninstall removes exactly what was
@@ -19,6 +20,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -488,10 +490,22 @@ def load_manifests(root: Path) -> dict[str, dict]:
             continue
         out[target] = {
             "path": mf,
+            "source": data.get("source", ""),
             "files": {norm(root / f) for f in data.get("files", [])},
             "blocks": {norm(root / b) for b in data.get("blocks", [])},
         }
     return out
+
+
+def source_commit() -> str:
+    """Short commit of this checkout, recorded so `status` can show what an
+    install came from. Empty when git is unavailable."""
+    try:
+        r = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"],
+                           capture_output=True, text=True, timeout=10)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
 def rel_to_root(path: Path, root: Path) -> str:
@@ -592,7 +606,7 @@ def cmd_install(a) -> int:
                 p.unlink()
         prune_empty_dirs({p.parent for p in stale}, root)
         root.mkdir(parents=True, exist_ok=True)
-        data = {"version": 2, "target": a.target,
+        data = {"version": 2, "target": a.target, "source": source_commit(),
                 "files": sorted(rel_to_root(p, root) for p in plan.writes),
                 "blocks": sorted(rel_to_root(p, root) for p in plan.blocks)}
         manifest_path(root, a.target).write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -654,6 +668,35 @@ def cmd_uninstall(a) -> int:
     return 0
 
 
+def cmd_status(a) -> int:
+    """Report what is installed for the current project and user. Read-only."""
+    dest = Path(a.dest).expanduser().resolve() if a.dest else None
+    now, found = source_commit(), 0
+    for target in ([a.target] if a.target else list(TARGETS)):
+        for scope in (("dest",) if dest else TARGETS[target][2]):
+            root = norm(TARGETS[target][0](Plan(), {}, scope, dest))
+            m = load_manifests(root).get(target)
+            if m is None:
+                continue
+            found += 1
+            skills = sorted({p.parent.name for p in m["files"] if p.name == "SKILL.md"}
+                            | {p.name[len("orp-skill-"):-3] for p in m["files"]
+                               if p.name.startswith("orp-skill-")})
+            missing = sum(1 for p in m["files"] if not p.exists())
+            src = m["source"] or "unknown"
+            age = "" if not now or not m["source"] else (
+                " (current)" if m["source"] == now else f" (this checkout is {now}; reinstall to update)")
+            print(f"{target} [{scope}] {root}")
+            print(f"  {len(skills)} skills, {len(m['files'])} files, source {src}{age}")
+            if missing:
+                print(f"  WARNING: {missing} installed file(s) are missing; reinstall to repair")
+            if a.verbose:
+                print("  " + ", ".join(skills))
+    if not found:
+        print("Nothing installed here" + (f" for target {a.target}." if a.target else "."))
+    return 0
+
+
 def cmd_list(_a) -> int:
     print("Targets:")
     for k, (_, d, scopes) in TARGETS.items():
@@ -684,6 +727,11 @@ def main(argv=None) -> int:
                             help="overwrite existing files this tool did not install")
             sp.add_argument("--dry-run", action="store_true")
         sp.set_defaults(fn=fn)
+    sp = sub.add_parser("status", help="show what is installed (read-only)")
+    sp.add_argument("--target", choices=sorted(TARGETS))
+    sp.add_argument("--dest", help="look in this install root")
+    sp.add_argument("-v", "--verbose", action="store_true", help="list skill names")
+    sp.set_defaults(fn=cmd_status)
     a = p.parse_args(argv)
     return a.fn(a)
 

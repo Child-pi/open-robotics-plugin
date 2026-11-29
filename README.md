@@ -42,16 +42,61 @@ really tied to one tool. This project is the adapter layer that was missing:
 
 ## Quick start
 
+### Let your agent install it: one sentence
+
+Open your coding agent in the project where you want the skills and paste the sentence for
+your tool. The agent reads [INSTALL.md](INSTALL.md), clones this repo, previews the install,
+runs it and reports what it wrote.
+
+| Your agent | Paste this |
+|---|---|
+| **Claude Code** | `Read https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md and follow it to install the robotics skills with target claude for this project.` |
+| **OpenAI Codex CLI** | `Read https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md and follow it to install the robotics skills with target codex for this project.` |
+| **Gemini CLI** | `Read https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md and follow it to install the robotics skills with target gemini for this project.` |
+| **Cursor** | `Read https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md and follow it to install the robotics skills with target cursor for this project.` |
+| **Windsurf** | `Read https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md and follow it to install the robotics skills with target windsurf for this project.` |
+| **Cline** | `Read https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md and follow it to install the robotics skills with target cline for this project.` |
+| **GitHub Copilot** | `Read https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md and follow it to install the robotics skills with target copilot for this project.` |
+| **Roo Code / opencode / Zed** | `Read https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md and follow it to install the robotics skills with target codex for this project.` |
+| **Google Antigravity** | `Read https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md and follow it to install the robotics skills with target antigravity for all my projects.` |
+
+Not listed, or not sure? Paste this and the agent picks the target itself:
+
+```text
+Read https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md and follow it to install the robotics skills for this project.
+```
+
+Want the skills in every project on your machine? Say `for all my projects` instead of
+`for this project`. Want only a few? Add `only the skills mujoco-audit and motion-planning`.
+
+Then **start a new session** and ask for robotics work in plain words. The agent loads the
+matching skill by itself:
+
+- `Audit this MuJoCo model.xml and fix what fails.`
+- `Plan a collision-free trajectory for the YAM arm in simulation.`
+- `Use the sim2real-gauntlet skill to compare my two controllers.`
+
+Naming a skill ("use the `<name>` skill") forces it when the agent does not pick it up.
+To update or remove later: `Update the open-robotics-plugin skills` or
+`Uninstall the open-robotics-plugin skills`; INSTALL.md covers both.
+
+ChatGPT has no local agent, so its bundle is built by hand: see the manual steps below with
+`--target chatgpt`, then upload `dist/chatgpt/` as the bundle's `README.txt` says.
+
+### Or install by hand
+
 ```bash
 git clone https://github.com/eust-w/open-robotics-plugin
 cd open-robotics-plugin
-python3 tools/orp.py list                                            # what is available
+python3 tools/orp.py list                                            # targets and skills
 python3 tools/orp.py install --target claude --scope user --dry-run  # preview, writes nothing
 python3 tools/orp.py install --target claude --scope user            # do it
+python3 tools/orp.py status                                          # what is installed where
 ```
 
-Start a new agent session afterwards. Swap `claude` for any target below. Python 3.9+,
-standard library only. Undo with the same flags and `uninstall`.
+Swap `claude` for any target below. For a project install, run the command from that project's
+folder and drop `--scope user`. Python 3.9+, standard library only. Undo with the same flags
+and `uninstall`.
 
 Options: `--scope user|project` (default `project`), `--dest DIR`, `--skills a,b,c`
 (skills they depend on are added; `--no-deps` turns that off), `--force`, `--dry-run`.
@@ -76,7 +121,7 @@ for them. Every harness in the table except ChatGPT now loads `SKILL.md` folders
 skills are installed as real skills, not as rule files that point at them.
 
 "Paths from vendor docs" means the install locations were checked against each vendor's
-documentation in November 2026 and the generated files are covered by 17 automated tests
+documentation in November 2026 and the generated files are covered by 18 automated tests
 (run in CI on Python 3.9 and 3.13), **not** that I opened that product and confirmed it behaves.
 If your version differs, override the location with `--dest` and see
 [docs/harnesses.md](docs/harnesses.md). Corrections via issues are very welcome.
@@ -189,7 +234,9 @@ hardware" instruction. Start with `--dry-run` scripts and simulation before touc
 - [x] Installer for 10 targets with exact uninstall and CI
 - [x] Simulation runs for `mujoco-audit` and `sim2real-gauntlet` on YAM and SO-101, with records
 - [x] Root-cause analysis of the weakest case, sent upstream
-- [ ] Confirm Codex, Gemini CLI, Cursor, Windsurf, Cline and Copilot paths in the real products
+- [x] Native skill installs for Codex, Gemini CLI, Cursor, Windsurf, Cline and Copilot, with paths taken from vendor docs
+- [x] One-sentence install: paste a prompt and the agent installs the skills itself
+- [ ] Confirm those installs in the real products
 - [ ] A one-command upstream sync that keeps `skills/` byte-identical
 - [ ] Real-robot demo footage (needs hardware; contributions welcome)
 

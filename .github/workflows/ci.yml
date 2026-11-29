@@ -6,8 +6,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python-version: ["3.9", "3.13"]
+        # Python 3.9 is the oldest supported version; current Ubuntu runners
+        # no longer ship it, so the 3.9 check runs on macOS only.
+        include:
+          - { os: ubuntu-latest, python-version: "3.13" }
+          - { os: macos-latest, python-version: "3.13" }
+          - { os: macos-latest, python-version: "3.9" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
