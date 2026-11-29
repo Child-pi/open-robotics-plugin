@@ -4,7 +4,8 @@
 Usage:
   orp.py list
   orp.py install   --target TARGET [--scope user|project] [--dest DIR]
-                   [--skills a,b,c] [--no-deps] [--force] [--dry-run]
+                   [--skills a,b,c] [--with-related] [--no-deps]
+                   [--force] [--dry-run]
   orp.py uninstall --target TARGET [--scope user|project] [--dest DIR]
   orp.py status    [--target TARGET] [--dest DIR]
 
@@ -85,24 +86,51 @@ def discover_skills() -> dict[str, dict]:
     return skills
 
 
-def skill_deps(skills: dict, name: str) -> set[str]:
-    """Other skills that `name` links to or imports from (`../<skill>/...`)."""
-    deps = set()
-    for f in skills[name]["dir"].rglob("*.md"):
-        for m in re.finditer(r"\.\./([a-z0-9][a-z0-9-]*)/", f.read_text(encoding="utf-8")):
-            if m.group(1) in skills and m.group(1) != name:
-                deps.add(m.group(1))
-    return deps
+def skill_refs(skills: dict, name: str) -> tuple[set[str], set[str]]:
+    """(required, related) skills referenced by `name`.
+
+    required: `name` uses a file inside the other skill (a script it imports
+    or runs, a reference document), so it breaks without it.
+    related:  `name` only links the other skill's SKILL.md ("see also").
+    """
+    required, related = set(), set()
+    for f in skills[name]["dir"].rglob("*"):
+        if f.suffix not in (".md", ".py") or not f.is_file():
+            continue
+        text = f.read_text(encoding="utf-8", errors="ignore")
+        for m in re.finditer(r"(?:\.\./|skills/)([a-z0-9][a-z0-9-]*)/([A-Za-z0-9_.-]+)", text):
+            other, part = m.group(1), m.group(2)
+            if other in skills and other != name:
+                (related if part == "SKILL.md" else required).add(other)
+        if f.suffix == ".py":  # paths built in code: Path(...) / "<skill>" / "scripts"
+            for other in skills:
+                if other != name and re.search(
+                        r"[\"']" + re.escape(other) + r"[\"']\s*(?:/|,)\s*[\"']scripts[\"']", text):
+                    required.add(other)
+    return required, related - required
 
 
-def with_deps(skills: dict, want: list[str]) -> list[str]:
+def with_deps(skills: dict, want: list[str], related: bool = False) -> list[str]:
+    """`want` plus everything it requires, transitively. With related=True the
+    skills that the selection merely links to are added as well."""
     seen, todo = set(), list(want)
     while todo:
         n = todo.pop()
         if n not in seen:
             seen.add(n)
-            todo.extend(skill_deps(skills, n) - seen)
+            req, rel = skill_refs(skills, n)
+            todo.extend((req | rel if related else req) - seen)
     return [n for n in skills if n in seen]
+
+
+def unlink_absent(text: str, absent: set[str]) -> str:
+    """Turn links to skills that are not installed into plain text that says
+    so, instead of leaving links to files that do not exist."""
+    if not absent:
+        return text
+    names = "|".join(sorted(map(re.escape, absent), key=len, reverse=True))
+    return re.sub(r"\[([^\]]*)\]\((?:\.\./)+(?:skills/)?(" + names + r")/[^)\s]*\)",
+                  r"\1 (skill `\2` is not installed)", text)
 
 
 # --------------------------------------------------------------------------
@@ -170,9 +198,11 @@ def preamble(name: str, rules_rel: str) -> str:
     return out + "\n\n"
 
 
-def copy_skill(plan: Plan, name: str, src: Path, dst: Path, rules_rel: str | None):
+def copy_skill(plan: Plan, name: str, src: Path, dst: Path, rules_rel: str | None,
+               absent: set[str] = frozenset()):
     """rules_rel: where the rules dir is, relative to the installed skill dir.
-    None keeps the files byte-identical to upstream (Antigravity layout)."""
+    None keeps the files byte-identical to upstream (Antigravity layout).
+    absent: skills that exist in this repo but are not part of this install."""
     for f in sorted(src.rglob("*")):
         if f.is_dir() or "__pycache__" in f.parts or f.name == ".DS_Store":
             continue
@@ -183,7 +213,7 @@ def copy_skill(plan: Plan, name: str, src: Path, dst: Path, rules_rel: str | Non
         if rules_rel is None or f.suffix != ".md":
             plan.write(dst / rel, f.read_bytes(), mode)
             continue
-        text = f.read_text(encoding="utf-8").replace("\r\n", "\n")
+        text = unlink_absent(f.read_text(encoding="utf-8").replace("\r\n", "\n"), absent)
         if rules_rel != "../../rules":  # upstream links already fit that layout
             up = "../" * (len(rel.parts) - 1)
             text = re.sub(r"(?:\.\./)+rules/", up + rules_rel + "/", text)
@@ -194,7 +224,8 @@ def copy_skill(plan: Plan, name: str, src: Path, dst: Path, rules_rel: str | Non
         plan.write(dst / rel, text, mode)
 
 
-def copy_rules(plan: Plan, dst: Path, notes: dict | None, in_skills_dir: bool = False):
+def copy_rules(plan: Plan, dst: Path, notes: dict | None, in_skills_dir: bool = False,
+               absent: set[str] = frozenset()):
     """Copy rules; `notes` fills the harness translation notes (None = skip).
 
     in_skills_dir: rules sit inside the skills dir (native layout), so their
@@ -202,6 +233,8 @@ def copy_rules(plan: Plan, dst: Path, notes: dict | None, in_skills_dir: bool = 
     """
     for f in sorted(RULES_SRC.glob("*.md")):
         text = f.read_text(encoding="utf-8")
+        if notes is not None:  # None = Antigravity: keep upstream bytes
+            text = unlink_absent(text, absent)
         if in_skills_dir:
             text = text.replace("](../skills/", "](../")
         plan.write(dst / f.name, text)
@@ -273,12 +306,13 @@ def native_skills(plan, skills, home: Path, base: Path | None, harness: str,
     """
     skills_dir = home / "skills"
     rules_dir = skills_dir / RULES_DIR_NAME
+    absent = set(discover_skills()) - set(skills)
     for name, s in skills.items():
-        copy_skill(plan, name, s["dir"], skills_dir / name, f"../{RULES_DIR_NAME}")
+        copy_skill(plan, name, s["dir"], skills_dir / name, f"../{RULES_DIR_NAME}", absent)
     rules_p, plugin_p = show(rules_dir, base), show(home, base)
     copy_rules(plan, rules_dir, {"harness": harness, "plugin_dir": plugin_p,
                                  "skills_dir": show(skills_dir, base), "rules_dir": rules_p},
-               in_skills_dir=True)
+               in_skills_dir=True, absent=absent)
     text = safety_only_block(rules_p) + "\n\n" + notes_line(rules_p, plugin_p)
     if mem is not None:
         plan.block(mem, text)
@@ -375,11 +409,12 @@ def t_agents_md(plan, skills, scope, dest):
     else:
         root, base = Path.cwd(), Path.cwd()
     orp = root / "orp"
+    absent = set(discover_skills()) - set(skills)
     for name, s in skills.items():
-        copy_skill(plan, name, s["dir"], orp / "skills" / name, "../../rules")
+        copy_skill(plan, name, s["dir"], orp / "skills" / name, "../../rules", absent)
     sp, rp, pp = show(orp / "skills", base), show(orp / "rules", base), show(orp, base)
     copy_rules(plan, orp / "rules", {"harness": "an AGENTS.md-aware agent", "plugin_dir": pp,
-                                     "skills_dir": sp, "rules_dir": rp})
+                                     "skills_dir": sp, "rules_dir": rp}, absent=absent)
     plan.block(root / "AGENTS.md", index_block(skills, sp, rp, pp))
     return root
 
@@ -558,10 +593,13 @@ def cmd_install(a) -> int:
         if missing:
             print(f"unknown skills: {', '.join(missing)}", file=sys.stderr)
             return 2
-        chosen = want if a.no_deps else with_deps(all_skills, want)
+        chosen = want if a.no_deps else with_deps(all_skills, want, a.with_related)
         added = [n for n in chosen if n not in want]
         if added:
-            print(f"Also installing skills the selection depends on: {', '.join(added)}")
+            print(f"Also installing skills the selection needs: {', '.join(added)}")
+        related = sorted(set().union(*[skill_refs(all_skills, n)[1] for n in chosen]) - set(chosen))
+        if related:
+            print(f"Related skills not installed (add --with-related to include): {', '.join(related)}")
         skills = {k: v for k, v in all_skills.items() if k in chosen}
     scope = resolve_scope(a)
     if scope is None:
@@ -720,9 +758,12 @@ def main(argv=None) -> int:
                         help="default: project where supported (see `list`)")
         sp.add_argument("--dest", help="override install root")
         if name == "install":
-            sp.add_argument("--skills", help="comma-separated subset (dependencies are added)")
+            sp.add_argument("--skills", help="comma-separated subset; skills whose scripts "
+                            "or files the selection uses are added")
+            sp.add_argument("--with-related", action="store_true",
+                            help="with --skills: also add skills the selection only links to")
             sp.add_argument("--no-deps", action="store_true",
-                            help="with --skills: do not add skills the selection links to")
+                            help="with --skills: install exactly the named skills")
             sp.add_argument("--force", action="store_true",
                             help="overwrite existing files this tool did not install")
             sp.add_argument("--dry-run", action="store_true")

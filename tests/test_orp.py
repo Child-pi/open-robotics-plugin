@@ -187,17 +187,49 @@ class T(unittest.TestCase):
             self.assertFalse((Path(d) / orp.LEGACY_MANIFEST).exists())
             self.assertTrue((Path(d) / ".orp-manifest.claude.json").exists())
 
-    def test_skill_subset_pulls_dependencies(self):
+    def installed(self, d):
+        return {p.name for p in (Path(d) / "skills").iterdir()} - {orp.RULES_DIR_NAME}
+
+    def test_skill_subset_pulls_only_required_skills(self):
         with tempfile.TemporaryDirectory() as d:
             r = run("install", "--target", "claude", "--dest", d, "--skills", "pick-and-place")
             self.assertEqual(r.returncode, 0, r.stderr)
-            got = {p.name for p in (Path(d) / "skills").iterdir()}
-            self.assertLessEqual({"pick-and-place", "workspace-calibration", "motion-planning"}, got)
-            self.assertEqual(md_links(Path(d) / "skills" / "pick-and-place"), [])
+            # uses workspace-calibration's script; only links the other three
+            self.assertEqual(self.installed(d), {"pick-and-place", "workspace-calibration"})
+            self.assertIn("Related skills not installed", r.stdout)
+            self.assertIn("motion-planning", r.stdout)
+            # no link points at a file that was not installed, rules included
+            self.assertEqual(md_links(Path(d) / "skills"), [])
+            txt = (Path(d) / "skills" / "pick-and-place" / "SKILL.md").read_text()
+            self.assertIn("(skill `motion-planning` is not installed)", txt)
+            self.assertIn("](../workspace-calibration/SKILL.md)", txt)
+        with tempfile.TemporaryDirectory() as d:
+            run("install", "--target", "claude", "--dest", d, "--skills", "mujoco-audit")
+            self.assertEqual(self.installed(d), {"mujoco-audit", "mujoco-showcase-shot"})
+        with tempfile.TemporaryDirectory() as d:  # dependency found in Python, not Markdown
+            run("install", "--target", "claude", "--dest", d, "--skills", "fr3-duo-control")
+            self.assertLessEqual({"motion-planning", "rgb-object-localization", "visual-servoing"},
+                                 self.installed(d))
+
+    def test_skill_subset_flags(self):
+        with tempfile.TemporaryDirectory() as d:
+            run("install", "--target", "claude", "--dest", d, "--skills", "pick-and-place", "--with-related")
+            self.assertEqual(self.installed(d), {"pick-and-place", "workspace-calibration",
+                                                 "motion-planning", "rgb-object-localization", "visual-servoing"})
+            self.assertEqual(md_links(Path(d) / "skills"), [])
         with tempfile.TemporaryDirectory() as d:
             run("install", "--target", "claude", "--dest", d, "--skills", "pick-and-place", "--no-deps")
-            self.assertEqual({p.name for p in (Path(d) / "skills").iterdir()},
-                             {"pick-and-place", orp.RULES_DIR_NAME})
+            self.assertEqual(self.installed(d), {"pick-and-place"})
+            self.assertEqual(md_links(Path(d) / "skills"), [])
+        with tempfile.TemporaryDirectory() as d:  # flat layout gets the same treatment
+            run("install", "--target", "agents-md", "--dest", d, "--skills", "mujoco-audit")
+            self.assertEqual(md_links(Path(d) / "orp"), [])
+
+    def test_full_install_keeps_every_link(self):
+        with tempfile.TemporaryDirectory() as d:
+            run("install", "--target", "claude", "--dest", d)
+            for f in (Path(d) / "skills").rglob("*.md"):
+                self.assertNotIn("is not installed)", f.read_text(), f.name)
 
     def test_status_reports_installs_and_missing_files(self):
         with tempfile.TemporaryDirectory() as d:

@@ -47,6 +47,27 @@ target makes three changes to the installed copies (never to this repo):
    `<ArtifactDir>`, `run_command`, `BypassSandbox`, the aux pane and the
    `gemini-*` model names mean outside Antigravity.
 
+## Installing a subset
+
+`--skills a,b,c` installs the named skills plus the ones they **require**: a
+skill is required when the selection imports or runs one of its scripts or
+reads one of its files. A skill that is only linked as "see also" is **related**:
+it is listed in the output and left out. `--with-related` installs those too,
+and `--no-deps` installs exactly what was named.
+
+| Selected | Required (added) | Related (listed only) |
+|---|---|---|
+| `blender-creation` | `mujoco-audit`, `mujoco-showcase-shot`, `mujoco-studio-sidecar` | |
+| `fr3-duo-control` | `motion-planning`, `rgb-object-localization`, `visual-servoing` | |
+| `mujoco-audit` | `mujoco-showcase-shot` | `blender-creation` |
+| `pick-and-place` | `workspace-calibration` | `motion-planning`, `rgb-object-localization`, `visual-servoing` |
+| `sim2real-iteration` | `sim2real-gauntlet` | |
+
+In the installed copies, a link to a skill that is not part of the install is
+replaced by plain text ending in "(skill `<name>` is not installed)", so the
+agent is not sent to a file that does not exist. Skills that mention another
+skill by name only, without a path, are not tracked.
+
 ## Known limits
 
 - **Skill-list budgets.** Codex caps the skill list at 2% of context or 8,000

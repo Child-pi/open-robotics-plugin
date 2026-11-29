@@ -55,8 +55,9 @@ python3 "$ORP_HOME/tools/orp.py" install --target TARGET --scope SCOPE --dry-run
 python3 "$ORP_HOME/tools/orp.py" install --target TARGET --scope SCOPE
 ```
 
-To install only some skills, add `--skills a,b,c`. Skills they depend on are
-added for you. `python3 "$ORP_HOME/tools/orp.py" list` shows the names.
+To install only some skills, add `--skills a,b,c`. Skills whose scripts they
+use are added for you. The output also lists related skills that were left
+out; mention them to the user, and add `--with-related` if they want them. `python3 "$ORP_HOME/tools/orp.py" list` shows the names.
 
 If the install exits with code 3, it found files it did not create (for
 example the user's own skill with the same name) and wrote nothing. Show the

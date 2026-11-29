@@ -27,7 +27,7 @@
 ```
 
 - 想让本机所有项目都能用:把"装到当前项目"换成"装到我的所有项目"。
-- 只想装几个:加一句"只装 mujoco-audit 和 motion-planning"。
+- 只想装几个:加一句"只装 mujoco-audit 和 motion-planning"。它们脚本上依赖的技能会自动带上。
 - 装完后**新开一个会话**,直接用大白话提机器人任务,agent 会自动加载匹配的技能,例如:"审计这个 MuJoCo model.xml 并修复不通过的项""在仿真里给 YAM 机械臂规划一条无碰撞轨迹"。agent 没自动选中时,点名即可:"用 sim2real-gauntlet 技能对比我的两个控制器"。
 - 以后更新或卸载:说"更新 open-robotics-plugin 技能"或"卸载 open-robotics-plugin 技能",INSTALL.md 里都有对应步骤。
 - ChatGPT 没有本地 agent,需要手动:按下面的命令用 `--target chatgpt` 生成 `dist/chatgpt/`,再照其中 `README.txt` 上传。
@@ -45,7 +45,7 @@ python3 tools/orp.py status                                          # 查看装
 
 把 `claude` 换成其他 target 即可。项目级安装请在该项目目录下运行,并去掉 `--scope user`。卸载用同样的参数加 `uninstall`。
 
-常用选项:`--scope user|project`、`--dest DIR`、`--skills a,b,c`(自动补齐依赖的技能,`--no-deps` 关闭)、`--force`、`--dry-run`。
+常用选项:`--scope user|project`、`--dest DIR`、`--skills a,b,c`(只自动补齐脚本上真正依赖的技能;仅被链接提到的技能只提示不安装,`--with-related` 一并装上,`--no-deps` 只装点名的)、`--force`、`--dry-run`。
 
 各工具的安装位置(项目级 / 用户级)见 [harnesses.md](harnesses.md)。除 ChatGPT 外,表中所有工具现在都原生加载 `SKILL.md`,所以装进去的是真正的 skill,而不是指向 skill 的规则文件。Roo Code、opencode、Zed 读 `.agents/skills`,用 `--target codex` 即可。
 

@@ -98,8 +98,10 @@ Swap `claude` for any target below. For a project install, run the command from 
 folder and drop `--scope user`. Python 3.9+, standard library only. Undo with the same flags
 and `uninstall`.
 
-Options: `--scope user|project` (default `project`), `--dest DIR`, `--skills a,b,c`
-(skills they depend on are added; `--no-deps` turns that off), `--force`, `--dry-run`.
+Options: `--scope user|project` (default `project`), `--dest DIR`, `--force`, `--dry-run`, and
+`--skills a,b,c` to install a subset. A subset also gets the skills whose scripts it uses.
+Skills it only links to are listed, not installed: `--with-related` adds them, `--no-deps`
+installs exactly what you named.
 
 ## Works with
 
@@ -121,7 +123,7 @@ for them. Every harness in the table except ChatGPT now loads `SKILL.md` folders
 skills are installed as real skills, not as rule files that point at them.
 
 "Paths from vendor docs" means the install locations were checked against each vendor's
-documentation in November 2026 and the generated files are covered by 18 automated tests
+documentation in November 2026 and the generated files are covered by 20 automated tests
 (run in CI on Python 3.9 and 3.13), **not** that I opened that product and confirmed it behaves.
 If your version differs, override the location with `--dest` and see
 [docs/harnesses.md](docs/harnesses.md). Corrections via issues are very welcome.
