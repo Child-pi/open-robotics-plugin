@@ -4,12 +4,15 @@
 Usage:
   orp.py list
   orp.py install   --target TARGET [--scope user|project] [--dest DIR]
-                   [--skills a,b,c] [--dry-run]
+                   [--skills a,b,c] [--no-deps] [--force] [--dry-run]
   orp.py uninstall --target TARGET [--scope user|project] [--dest DIR]
+  orp.py status    [--target TARGET] [--dest DIR]
 
-Stdlib only. Every install writes a manifest (.orp-manifest.json) so that
-uninstall removes exactly what was installed, and edits to shared files
-(CLAUDE.md, AGENTS.md, ...) are limited to a marked block.
+Stdlib only. Every install writes a per-target manifest
+(.orp-manifest.<target>.json) so that uninstall removes exactly what was
+installed, and edits to shared files (CLAUDE.md, AGENTS.md, ...) are limited
+to a marked block. Files that exist and were not installed by this tool are
+never overwritten unless --force is given.
 """
 from __future__ import annotations
 
@@ -17,7 +20,7 @@ import argparse
 import json
 import os
 import re
-import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -25,16 +28,20 @@ REPO = Path(__file__).resolve().parent.parent
 SKILLS_SRC = REPO / "skills"
 RULES_SRC = REPO / "rules"
 SIDECARS_SRC = REPO / "sidecars"
-MANIFEST = ".orp-manifest.json"
+NOTES_SRC = REPO / "adapters" / "harness_notes.md"
+LEGACY_MANIFEST = ".orp-manifest.json"
 BEGIN = "<!-- BEGIN open-robotics-plugin -->"
 END = "<!-- END open-robotics-plugin -->"
 RULES_DIR_NAME = "_orp_rules"
 SAFETY_RULE = "physical_robot_safety.md"
+NOTES_NAME = "harness_notes.md"
+CHATGPT_INSTRUCTIONS_MAX = 7800   # Custom GPT instructions limit is 8000 chars
+CHATGPT_KNOWLEDGE_MAX_FILES = 20  # Custom GPT knowledge file limit
 
-# Skills that move real hardware. Their safety rule must be reachable.
+# Skills that can move real hardware. Their safety rule must be reachable.
 HARDWARE_SKILLS = {
     "so101-bringup", "i2rt-yam-bringup", "fr3-duo-control", "pick-and-place",
-    "workspace-calibration", "visual-servoing", "iteration",
+    "workspace-calibration", "visual-servoing", "iteration", "mujoco-playground",
 }
 
 
@@ -42,6 +49,7 @@ HARDWARE_SKILLS = {
 # Skill discovery
 # --------------------------------------------------------------------------
 def parse_frontmatter(text: str) -> dict:
+    text = text.replace("\r\n", "\n")
     m = re.match(r"---\n(.*?)\n---\n", text, re.S)
     out = {"name": "", "description": ""}
     if not m:
@@ -77,114 +85,136 @@ def discover_skills() -> dict[str, dict]:
     return skills
 
 
+def skill_deps(skills: dict, name: str) -> set[str]:
+    """Other skills that `name` links to or imports from (`../<skill>/...`)."""
+    deps = set()
+    for f in skills[name]["dir"].rglob("*.md"):
+        for m in re.finditer(r"\.\./([a-z0-9][a-z0-9-]*)/", f.read_text(encoding="utf-8")):
+            if m.group(1) in skills and m.group(1) != name:
+                deps.add(m.group(1))
+    return deps
+
+
+def with_deps(skills: dict, want: list[str]) -> list[str]:
+    seen, todo = set(), list(want)
+    while todo:
+        n = todo.pop()
+        if n not in seen:
+            seen.add(n)
+            todo.extend(skill_deps(skills, n) - seen)
+    return [n for n in skills if n in seen]
+
+
 # --------------------------------------------------------------------------
-# File operations (all go through Plan so --dry-run is honest)
+# Plan: targets only describe what to write; cmd_install applies it
 # --------------------------------------------------------------------------
 class Plan:
-    def __init__(self, dry: bool):
-        self.dry = dry
-        self.created: list[str] = []
-        self.blocks: list[str] = []
+    def __init__(self):
+        self.writes: dict[Path, tuple[bytes, int | None]] = {}
+        self.blocks: dict[Path, str] = {}
 
-    def write(self, path: Path, content: str | bytes):
-        self.created.append(str(path))
-        if self.dry:
-            return
-        path.parent.mkdir(parents=True, exist_ok=True)
+    def write(self, path: Path, content: str | bytes, mode: int | None = None):
         if isinstance(content, str):
-            path.write_text(content, encoding="utf-8")
-        else:
-            path.write_bytes(content)
+            content = content.encode("utf-8")
+        self.writes[norm(path)] = (content, mode)
 
     def block(self, path: Path, body: str):
         """Insert/replace the marked block in a shared file."""
-        self.blocks.append(str(path))
-        if self.dry:
-            return
-        path.parent.mkdir(parents=True, exist_ok=True)
-        existing = path.read_text(encoding="utf-8") if path.exists() else ""
-        existing = strip_block(existing)
-        sep = "\n\n" if existing.strip() else ""
-        path.write_text(existing.rstrip() + sep + f"{BEGIN}\n{body.strip()}\n{END}\n",
-                        encoding="utf-8")
+        self.blocks[norm(path)] = body
+
+
+def norm(p: Path) -> Path:
+    return Path(os.path.normpath(str(p)))
 
 
 def strip_block(text: str) -> str:
     return re.sub(re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", "", text, flags=re.S)
 
 
-def rewrite_rule_links(text: str, depth: int) -> str:
-    """Point `(../)+rules/` links at the sibling _orp_rules dir.
+def write_block(path: Path, body: str):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    existing = strip_block(path.read_text(encoding="utf-8")) if path.exists() else ""
+    sep = "\n\n" if existing.strip() else ""
+    path.write_text(existing.rstrip() + sep + f"{BEGIN}\n{body.strip()}\n{END}\n",
+                    encoding="utf-8")
 
-    depth = number of directories between the file and its skill dir.
-    """
-    prefix = "../" * (depth + 1) + RULES_DIR_NAME + "/"
-    return re.sub(r"(?:\.\./)+rules/", prefix, text)
+
+def show(path: Path, base: Path | None) -> str:
+    """Path as written into generated text: project-relative when possible,
+    `~/...` under the home directory, never a machine-specific absolute path
+    unless there is no alternative. Always forward slashes."""
+    path = norm(path)
+    if base is not None:
+        try:
+            return path.relative_to(norm(base)).as_posix()
+        except ValueError:
+            pass
+    try:
+        return "~/" + path.relative_to(norm(Path.home())).as_posix()
+    except ValueError:
+        return path.as_posix()
 
 
-def copy_skill(plan: Plan, name: str, src: Path, dst: Path, rewrite: bool):
+def preamble(name: str, rules_rel: str) -> str:
+    """Note put at the top of every installed SKILL.md outside Antigravity, so
+    the safety rule and the tool translation notes are reachable from the
+    skill itself, whether or not the harness loads an instruction file."""
+    out = "> **open-robotics-plugin install note.** "
+    if name in HARDWARE_SKILLS:
+        out += (f"This skill can move a real robot: read "
+                f"[{SAFETY_RULE}]({rules_rel}/{SAFETY_RULE}) first, and never run "
+                "real-hardware motion unless the user is present with an emergency "
+                "stop in reach. ")
+    out += ("Written for Google Antigravity: if it names a tool, variable or pane "
+            f"you do not have, see [{NOTES_NAME}]({rules_rel}/{NOTES_NAME}).")
+    return out + "\n\n"
+
+
+def copy_skill(plan: Plan, name: str, src: Path, dst: Path, rules_rel: str | None):
+    """rules_rel: where the rules dir is, relative to the installed skill dir.
+    None keeps the files byte-identical to upstream (Antigravity layout)."""
     for f in sorted(src.rglob("*")):
-        if f.is_dir() or "__pycache__" in f.parts:
+        if f.is_dir() or "__pycache__" in f.parts or f.name == ".DS_Store":
             continue
         rel = f.relative_to(src)
-        target = dst / rel
-        if rewrite and f.suffix == ".md":
-            text = f.read_text(encoding="utf-8")
-            plan.write(target, rewrite_rule_links(text, len(rel.parts) - 1))
-        else:
-            plan.write(target, f.read_bytes())
+        mode = None
         if f.suffix == ".py" or os.access(f, os.X_OK):
-            if not plan.dry:
-                target.chmod(f.stat().st_mode)
+            mode = f.stat().st_mode & 0o777
+        if rules_rel is None or f.suffix != ".md":
+            plan.write(dst / rel, f.read_bytes(), mode)
+            continue
+        text = f.read_text(encoding="utf-8").replace("\r\n", "\n")
+        if rules_rel != "../../rules":  # upstream links already fit that layout
+            up = "../" * (len(rel.parts) - 1)
+            text = re.sub(r"(?:\.\./)+rules/", up + rules_rel + "/", text)
+        if rel.as_posix() == "SKILL.md":
+            m = re.match(r"---\n.*?\n---\n", text, re.S)
+            head = m.group(0) if m else ""
+            text = head + "\n" + preamble(name, rules_rel) + text[len(head):].lstrip("\n")
+        plan.write(dst / rel, text, mode)
 
 
-def copy_rules(plan: Plan, dst: Path):
+def copy_rules(plan: Plan, dst: Path, notes: dict | None, in_skills_dir: bool = False):
+    """Copy rules; `notes` fills the harness translation notes (None = skip).
+
+    in_skills_dir: rules sit inside the skills dir (native layout), so their
+    `../skills/<name>/` links become `../<name>/`.
+    """
     for f in sorted(RULES_SRC.glob("*.md")):
-        plan.write(dst / f.name, f.read_text(encoding="utf-8"))
-
-
-def save_manifest(plan: Plan, root: Path, target: str):
-    if plan.dry:
-        return
-    data = {"target": target, "files": plan.created, "blocks": plan.blocks}
-    (root / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
-    (root / MANIFEST).write_text(json.dumps(data, indent=2), encoding="utf-8")
+        text = f.read_text(encoding="utf-8")
+        if in_skills_dir:
+            text = text.replace("](../skills/", "](../")
+        plan.write(dst / f.name, text)
+    if notes is not None and NOTES_SRC.is_file():
+        text = NOTES_SRC.read_text(encoding="utf-8")
+        for k, v in notes.items():
+            text = text.replace("{" + k + "}", v)
+        plan.write(dst / NOTES_NAME, text)
 
 
 # --------------------------------------------------------------------------
-# Targets
+# Generated text
 # --------------------------------------------------------------------------
-def index_block(skills: dict, skills_path: str, rules_path: str) -> str:
-    lines = [
-        "## Robotics skills (open-robotics-plugin)",
-        "",
-        "**Real-robot safety (mandatory):** before commanding ANY physical robot "
-        f"motion, read `{rules_path}/{SAFETY_RULE}` and follow it. A moving robot "
-        "can injure people; never run real-hardware motion without the user "
-        "present and an emergency stop within reach. Simulation-only work does "
-        "not need hardware confirmation.",
-        "",
-        f"Skills live in `{skills_path}/<name>/SKILL.md`. When a task matches a "
-        "description below, read that SKILL.md fully before acting.",
-        "",
-    ]
-    for name, s in skills.items():
-        desc = s["description"]
-        desc = desc if len(desc) <= 300 else desc[:297] + "..."
-        hw = " **[real hardware]**" if name in HARDWARE_SKILLS else ""
-        lines.append(f"- `{name}`{hw}: {desc}")
-    return "\n".join(lines)
-
-
-def native_skills(plan, skills, skills_dir: Path, memory_file: Path | None, rel_paths):
-    """Harnesses that load SKILL.md directories natively."""
-    for name, s in skills.items():
-        copy_skill(plan, name, s["dir"], skills_dir / name, rewrite=True)
-    copy_rules(plan, skills_dir / RULES_DIR_NAME)
-    if memory_file is not None:
-        plan.block(memory_file, safety_only_block(rel_paths))
-
-
 def safety_only_block(rules_path: str) -> str:
     return (
         "## Robotics real-robot safety (open-robotics-plugin)\n\n"
@@ -194,52 +224,140 @@ def safety_only_block(rules_path: str) -> str:
     )
 
 
-def flat_install(plan, skills, root: Path, rel_root: str):
-    """Copy skills+rules to <root>/orp/ for harnesses with no skill loader."""
-    base = root / "orp"
+def notes_line(rules_path: str, plugin_dir: str) -> str:
+    return (
+        "The robotics skills were written for Google Antigravity. When one "
+        "names a tool, variable or pane you do not have (`run_command`, "
+        "`$PLUGIN_DIR`, `$SKILL_DIR`, `<ArtifactDir>`, the aux pane, ...), read "
+        f"`{rules_path}/{NOTES_NAME}` for the equivalent. Here "
+        f"`PLUGIN_DIR` is `{plugin_dir}`."
+    )
+
+
+def index_block(skills: dict, skills_path: str, rules_path: str,
+                plugin_dir: str | None = None, desc_limit: int = 300,
+                locate: str | None = None) -> str:
+    lines = [
+        "## Robotics skills (open-robotics-plugin)",
+        "",
+        "**Real-robot safety (mandatory):** before commanding ANY physical robot "
+        f"motion, read `{rules_path}/{SAFETY_RULE}` and follow it. A moving robot "
+        "can injure people; never run real-hardware motion without the user "
+        "present and an emergency stop within reach. Simulation-only work does "
+        "not need hardware confirmation.",
+        "",
+        locate or (
+            f"Skills live in `{skills_path}/<name>/SKILL.md`. When a task matches a "
+            "description below, read that SKILL.md fully before acting."),
+        "",
+    ]
+    if plugin_dir is not None:
+        lines += [notes_line(rules_path, plugin_dir), ""]
     for name, s in skills.items():
-        copy_skill(plan, name, s["dir"], base / "skills" / name, rewrite=False)
-    copy_rules(plan, base / "rules")
-    return f"{rel_root}/orp/skills", f"{rel_root}/orp/rules"
+        desc = s["description"]
+        desc = desc if len(desc) <= desc_limit else desc[:desc_limit - 3].rstrip() + "..."
+        hw = " **[real hardware]**" if name in HARDWARE_SKILLS else ""
+        lines.append(f"- `{name}`{hw}: {desc}")
+    return "\n".join(lines)
 
 
-def t_claude(plan, skills, scope, dest):
-    home = dest or (Path.home() / ".claude" if scope == "user" else Path.cwd() / ".claude")
-    mem = home / "CLAUDE.md" if (scope == "user" or dest) else home.parent / "CLAUDE.md"
-    rules_rel = str(home / "skills" / RULES_DIR_NAME)
-    native_skills(plan, skills, home / "skills", mem, rules_rel)
+# --------------------------------------------------------------------------
+# Targets. Each returns the install root (where the manifest lives).
+# --------------------------------------------------------------------------
+def native_skills(plan, skills, home: Path, base: Path | None, harness: str,
+                  mem: Path | None = None, rule: tuple[Path, str] | None = None):
+    """Harnesses that load SKILL.md directories natively from <home>/skills.
+
+    mem:  shared instruction file that gets a marked safety block.
+    rule: (path, frontmatter) of an always-on rule file owned by this tool.
+    """
+    skills_dir = home / "skills"
+    rules_dir = skills_dir / RULES_DIR_NAME
+    for name, s in skills.items():
+        copy_skill(plan, name, s["dir"], skills_dir / name, f"../{RULES_DIR_NAME}")
+    rules_p, plugin_p = show(rules_dir, base), show(home, base)
+    copy_rules(plan, rules_dir, {"harness": harness, "plugin_dir": plugin_p,
+                                 "skills_dir": show(skills_dir, base), "rules_dir": rules_p},
+               in_skills_dir=True)
+    text = safety_only_block(rules_p) + "\n\n" + notes_line(rules_p, plugin_p)
+    if mem is not None:
+        plan.block(mem, text)
+    if rule is not None:
+        plan.write(rule[0], rule[1] + text + "\n")
     return home
 
 
-def t_codex(plan, skills, scope, dest):
-    # Best effort: Codex reads SKILL.md dirs plus AGENTS.md. Verify paths for
-    # your Codex version; override with --dest.
-    home = dest or (Path.home() / ".codex" if scope == "user" else Path.cwd() / ".agents")
-    mem = home / "AGENTS.md" if (scope == "user" or dest) else home.parent / "AGENTS.md"
-    rules_rel = str(home / "skills" / RULES_DIR_NAME)
-    native_skills(plan, skills, home / "skills", mem, rules_rel)
-    return home
+def native_target(harness: str, project: dict, user: dict, dest_layout: dict):
+    """Build a target from per-scope layouts.
+
+    Each layout maps `home` (parent of `skills/`) and optionally `mem` and
+    `rule` to paths relative to the scope base (project dir, home dir, --dest).
+    `rule_header` is the frontmatter that makes the rule always-on.
+    """
+    def fn(plan, skills, scope, dest):
+        if dest:
+            layout, start, base = dest_layout, dest, None
+        elif scope == "user":
+            layout, start, base = user, Path.home(), None
+        else:
+            layout, start, base = project, Path.cwd(), Path.cwd()
+        mem = start / layout["mem"] if layout.get("mem") else None
+        rule = (start / layout["rule"], layout["rule_header"]) if layout.get("rule") else None
+        return native_skills(plan, skills, start / layout["home"], base, harness, mem, rule)
+    return fn
 
 
-def t_gemini(plan, skills, scope, dest):
-    # Gemini CLI: GEMINI.md context + skills dir (best effort, see docs).
-    home = dest or (Path.home() / ".gemini" if scope == "user" else Path.cwd() / ".gemini")
-    mem = home / "GEMINI.md" if (scope == "user" or dest) else home.parent / "GEMINI.md"
-    rules_rel = str(home / "skills" / RULES_DIR_NAME)
-    native_skills(plan, skills, home / "skills", mem, rules_rel)
-    return home
+CURSOR_HDR = "---\ndescription: Real-robot safety rules\nalwaysApply: true\n---\n"
+WINDSURF_HDR = "---\ntrigger: always_on\n---\n"
+
+t_claude = native_target(
+    "Claude Code",
+    project={"home": ".claude", "mem": "CLAUDE.md"},
+    user={"home": ".claude", "mem": ".claude/CLAUDE.md"},
+    dest_layout={"home": ".", "mem": "CLAUDE.md"})
+# `.agents/skills` + AGENTS.md is also read by Gemini CLI, Cursor, Roo Code,
+# opencode, Zed and Copilot according to their docs (see docs/harnesses.md).
+t_codex = native_target(
+    "OpenAI Codex CLI",
+    project={"home": ".agents", "mem": "AGENTS.md"},
+    user={"home": ".agents", "mem": ".codex/AGENTS.md"},
+    dest_layout={"home": ".", "mem": "AGENTS.md"})
+t_gemini = native_target(
+    "Gemini CLI",
+    project={"home": ".gemini", "mem": "GEMINI.md"},
+    user={"home": ".gemini", "mem": ".gemini/GEMINI.md"},
+    dest_layout={"home": ".", "mem": "GEMINI.md"})
+t_cursor = native_target(
+    "Cursor",
+    project={"home": ".cursor", "rule": ".cursor/rules/orp-safety.mdc", "rule_header": CURSOR_HDR},
+    user={"home": ".cursor"},  # Cursor has no on-disk user rules
+    dest_layout={"home": ".", "rule": "rules/orp-safety.mdc", "rule_header": CURSOR_HDR})
+t_windsurf = native_target(
+    "Windsurf",
+    project={"home": ".windsurf", "rule": ".windsurf/rules/orp-safety.md", "rule_header": WINDSURF_HDR},
+    user={"home": ".codeium/windsurf"},
+    dest_layout={"home": ".", "rule": "rules/orp-safety.md", "rule_header": WINDSURF_HDR})
+t_cline = native_target(
+    "Cline",
+    project={"home": ".cline", "rule": ".clinerules/orp-safety.md", "rule_header": ""},
+    user={"home": ".cline"},
+    dest_layout={"home": ".", "rule": "rules/orp-safety.md", "rule_header": ""})
+t_copilot = native_target(
+    "GitHub Copilot",
+    project={"home": ".github", "mem": ".github/copilot-instructions.md"},
+    user={"home": ".copilot", "mem": ".copilot/copilot-instructions.md"},
+    dest_layout={"home": ".", "mem": "copilot-instructions.md"})
 
 
 def t_antigravity(plan, skills, scope, dest):
     # Upstream layout, so ../../rules links and the sidecar work unmodified.
-    home = dest or (Path.home() / ".gemini" / "config" / "plugins")
-    root = home / "robotics"
+    root = (dest or (Path.home() / ".gemini" / "config" / "plugins")) / "robotics"
     for name, s in skills.items():
-        copy_skill(plan, name, s["dir"], root / "skills" / name, rewrite=False)
-    copy_rules(plan, root / "rules")
+        copy_skill(plan, name, s["dir"], root / "skills" / name, None)
+    copy_rules(plan, root / "rules", None)
     if SIDECARS_SRC.is_dir():
         for f in sorted(SIDECARS_SRC.rglob("*")):
-            if f.is_file():
+            if f.is_file() and f.name != ".DS_Store":
                 plan.write(root / "sidecars" / f.relative_to(SIDECARS_SRC), f.read_bytes())
     manifest = REPO / "upstream-plugin.json"
     if manifest.exists():
@@ -248,181 +366,343 @@ def t_antigravity(plan, skills, scope, dest):
 
 
 def t_agents_md(plan, skills, scope, dest):
-    """Generic: works for Codex, opencode, Zed, Aider-style, anything reading AGENTS.md."""
-    root = dest or (Path.cwd() if scope == "project" else Path.home())
-    skills_p, rules_p = flat_install(plan, skills, root, str(root))
-    plan.block(root / "AGENTS.md", index_block(skills, skills_p, rules_p))
-    return root
-
-
-def per_skill_rules(plan, skills, root: Path, rule_dir: Path, ext: str, header_fn, rel_root):
-    skills_p, rules_p = flat_install(plan, skills, root, rel_root)
+    """Fallback for agents with no skill loader that still read AGENTS.md:
+    skills go to <root>/orp/ and AGENTS.md gets an index of them."""
+    if dest:
+        root, base = dest, dest
+    elif scope == "user":
+        root, base = Path.home(), None
+    else:
+        root, base = Path.cwd(), Path.cwd()
+    orp = root / "orp"
     for name, s in skills.items():
-        body = (
-            f"Robotics skill `{name}`. When the task matches the description "
-            f"above, read `{skills_p}/{name}/SKILL.md` fully before acting.\n"
-        )
-        if name in HARDWARE_SKILLS:
-            body += (
-                f"Real hardware: first read `{rules_p}/{SAFETY_RULE}`; never move a "
-                "real robot without the user present and an e-stop in reach.\n"
-            )
-        plan.write(rule_dir / f"orp-{name}{ext}", header_fn(name, s["description"]) + body)
-
-
-def t_cursor(plan, skills, scope, dest):
-    root = dest or (Path.cwd() if scope == "project" else Path.home())
-    def hdr(n, d):
-        return f"---\ndescription: {json.dumps(d[:500])}\nalwaysApply: false\n---\n"
-    per_skill_rules(plan, skills, root, root / ".cursor" / "rules", ".mdc", hdr, ".")
-    plan.write(root / ".cursor" / "rules" / "orp-safety.mdc",
-               "---\ndescription: Real-robot safety rules\nalwaysApply: true\n---\n"
-               + safety_only_block("./orp/rules") + "\n")
+        copy_skill(plan, name, s["dir"], orp / "skills" / name, "../../rules")
+    sp, rp, pp = show(orp / "skills", base), show(orp / "rules", base), show(orp, base)
+    copy_rules(plan, orp / "rules", {"harness": "an AGENTS.md-aware agent", "plugin_dir": pp,
+                                     "skills_dir": sp, "rules_dir": rp})
+    plan.block(root / "AGENTS.md", index_block(skills, sp, rp, pp))
     return root
 
 
-def t_windsurf(plan, skills, scope, dest):
-    root = dest or Path.cwd()
-    def hdr(n, d):
-        return f"---\ntrigger: model_decision\ndescription: {json.dumps(d[:500])}\n---\n"
-    per_skill_rules(plan, skills, root, root / ".windsurf" / "rules", ".md", hdr, ".")
-    plan.write(root / ".windsurf" / "rules" / "orp-safety.md",
-               "---\ntrigger: always_on\n---\n" + safety_only_block("./orp/rules") + "\n")
-    return root
-
-
-def t_cline(plan, skills, scope, dest):
-    root = dest or Path.cwd()
-    skills_p, rules_p = flat_install(plan, skills, root, ".")
-    plan.write(root / ".clinerules" / "orp-robotics.md",
-               index_block(skills, skills_p, rules_p) + "\n")
-    return root
-
-
-def t_copilot(plan, skills, scope, dest):
-    root = dest or Path.cwd()
-    skills_p, rules_p = flat_install(plan, skills, root, ".")
-    plan.block(root / ".github" / "copilot-instructions.md",
-               index_block(skills, skills_p, rules_p))
-    return root
-
-
-def t_chatgpt(plan, skills, scope, dest):
-    """Custom GPT / Project bundle. Upload by hand; ChatGPT cannot reach hardware."""
-    root = (dest or Path.cwd() / "dist") / "chatgpt"
-    rules_p = "knowledge/rules"
-    instr = index_block(skills, "knowledge/skills", rules_p)
-    instr += (
+def chatgpt_instructions(skills) -> str:
+    note = (
         "\n\nENVIRONMENT NOTE: ChatGPT cannot access USB/serial devices or the "
         "user's robot. Use these skills for MuJoCo simulation, planning, code "
         "generation, review and debugging (Code Interpreter). Give the user "
         "scripts to run locally for any real-hardware step, and require their "
-        "confirmation per the safety rule."
+        "confirmation per the safety rule. Skills name Google Antigravity "
+        "tools and paths; the Knowledge file `orp-harness-notes.md` explains "
+        "how to read them."
     )
-    if len(instr) > 7900:  # Custom GPT instructions limit is 8000 chars
-        short = {n: {"description": s["description"][:120]} for n, s in skills.items()}
-        instr = index_block(short, "knowledge/skills", rules_p)[:7500]
-    plan.write(root / "instructions.md", instr + "\n")
+    locate = ("Each skill is in your Knowledge under a heading `# SKILL: <name>`. "
+              "When a task matches a description below, read that skill fully "
+              "before acting. Rules are in the Knowledge file `orp-rules.md`.")
+    for limit in (300, 220, 160, 120, 80, 50):
+        instr = index_block(skills, "", "orp-rules.md#", None, limit, locate) + note
+        if len(instr) <= CHATGPT_INSTRUCTIONS_MAX:
+            break
+    return instr.replace(f"`orp-rules.md#/{SAFETY_RULE}`",
+                         f"`{SAFETY_RULE}` in the Knowledge file `orp-rules.md`")
+
+
+def t_chatgpt(plan, skills, scope, dest):
+    """Custom GPT / Project bundle. Upload by hand; ChatGPT cannot reach hardware.
+
+    Knowledge uploads are flat and limited in number, so everything goes into
+    at most CHATGPT_KNOWLEDGE_MAX_FILES flat files.
+    """
+    root = (dest or Path.cwd() / "dist") / "chatgpt"
+    know = root / "knowledge"
+    plan.write(root / "instructions.md", chatgpt_instructions(skills) + "\n")
+
+    def flat_links(text):
+        return re.sub(r"(?:\.\./)+rules/[A-Za-z0-9_]+\.md", "orp-rules.md", text)
+
+    docs = []
     for name, s in skills.items():
         text = (s["dir"] / "SKILL.md").read_text(encoding="utf-8")
-        plan.write(root / "knowledge" / "skills" / f"{name}.md",
-                   rewrite_rule_links(text, 0).replace(f"../{RULES_DIR_NAME}/", "../rules/"))
-    copy_rules(plan, root / "knowledge" / "rules")
+        docs.append((name, f"# SKILL: {name}\n\n{flat_links(text)}\n"))
+    # Two slots are taken by the rules file and the harness notes.
+    extra = len(docs) - (CHATGPT_KNOWLEDGE_MAX_FILES - 2)
+    if extra > 0:  # merge the smallest skills into one file to fit the limit
+        docs.sort(key=lambda d: len(d[1]))
+        merged, docs = docs[:extra + 1], docs[extra + 1:]
+        plan.write(know / "orp-skills-misc.md", "\n\n".join(t for _, t in merged))
+    for name, text in docs:
+        plan.write(know / f"orp-skill-{name}.md", text)
+    rules = [f"# RULE: {f.name}\n\n{f.read_text(encoding='utf-8')}\n"
+             for f in sorted(RULES_SRC.glob("*.md"))]
+    plan.write(know / "orp-rules.md", "\n\n".join(rules))
+    if NOTES_SRC.is_file():
+        notes = NOTES_SRC.read_text(encoding="utf-8")
+        for k, v in {"harness": "ChatGPT", "plugin_dir": "(scripts are not uploaded; "
+                     "ask the user to run them from their clone of the repo)",
+                     "skills_dir": "skills", "rules_dir": "orp-rules.md"}.items():
+            notes = notes.replace("{" + k + "}", v)
+        plan.write(know / "orp-harness-notes.md", notes)
     plan.write(root / "README.txt",
                "1) Create a Custom GPT (or Project). 2) Paste instructions.md into "
-               "Instructions. 3) Upload everything under knowledge/ as Knowledge. "
-               "4) Enable Code Interpreter. Scripts (.py) live in the repo; upload "
-               "the ones you need or run them locally.\n")
+               "Instructions. 3) Upload every file in knowledge/ as Knowledge "
+               f"(at most {CHATGPT_KNOWLEDGE_MAX_FILES} files, by design). "
+               "4) Enable Code Interpreter. Scripts (.py) are not in the bundle; "
+               "run them locally from the repo.\n")
     return root
 
 
+# target -> (function, description, supported scopes; first is the default)
 TARGETS = {
-    "claude": (t_claude, "Claude Code (~/.claude/skills or ./.claude/skills)"),
-    "codex": (t_codex, "OpenAI Codex CLI (best effort paths, use --dest to override)"),
-    "gemini": (t_gemini, "Gemini CLI (best effort paths, use --dest to override)"),
-    "antigravity": (t_antigravity, "Google Antigravity (upstream plugin layout + sidecar)"),
-    "agents-md": (t_agents_md, "Any AGENTS.md-aware agent (opencode, Zed, Codex, ...)"),
-    "cursor": (t_cursor, "Cursor (.cursor/rules/*.mdc)"),
-    "windsurf": (t_windsurf, "Windsurf (.windsurf/rules)"),
-    "cline": (t_cline, "Cline / Roo (.clinerules)"),
-    "copilot": (t_copilot, "GitHub Copilot (.github/copilot-instructions.md)"),
-    "chatgpt": (t_chatgpt, "ChatGPT Custom GPT / Project bundle (manual upload)"),
+    "claude": (t_claude, "Claude Code (.claude/skills + CLAUDE.md)", ("project", "user")),
+    "codex": (t_codex, "OpenAI Codex CLI (.agents/skills + AGENTS.md; also Roo, opencode, Zed)", ("project", "user")),
+    "gemini": (t_gemini, "Gemini CLI (.gemini/skills + GEMINI.md)", ("project", "user")),
+    "antigravity": (t_antigravity, "Google Antigravity (upstream plugin layout + sidecar)", ("user",)),
+    "cursor": (t_cursor, "Cursor (.cursor/skills + always-on safety rule)", ("project", "user")),
+    "windsurf": (t_windsurf, "Windsurf (.windsurf/skills + always-on safety rule)", ("project", "user")),
+    "cline": (t_cline, "Cline (.cline/skills + .clinerules safety rule)", ("project", "user")),
+    "copilot": (t_copilot, "GitHub Copilot (.github/skills + copilot-instructions.md)", ("project", "user")),
+    "agents-md": (t_agents_md, "Fallback: no skill loader, reads AGENTS.md (orp/ + index)", ("project", "user")),
+    "chatgpt": (t_chatgpt, "ChatGPT Custom GPT / Project bundle (manual upload)", ("project",)),
 }
+NO_RELOAD_TARGETS = ("agents-md", "chatgpt")
+
+
+# --------------------------------------------------------------------------
+# Manifests
+# --------------------------------------------------------------------------
+def manifest_path(root: Path, target: str) -> Path:
+    return root / f".orp-manifest.{target}.json"
+
+
+def load_manifests(root: Path) -> dict[str, dict]:
+    """All manifests in `root`, keyed by target, with absolute paths.
+
+    Reads the pre-per-target `.orp-manifest.json` too when no newer manifest
+    exists for its target.
+    """
+    out = {}
+    found = sorted(root.glob(".orp-manifest.*.json")) if root.is_dir() else []
+    for mf in [*found, root / LEGACY_MANIFEST]:
+        try:
+            data = json.loads(mf.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        target = data.get("target")
+        if not isinstance(target, str) or target in out:
+            continue
+        out[target] = {
+            "path": mf,
+            "source": data.get("source", ""),
+            "files": {norm(root / f) for f in data.get("files", [])},
+            "blocks": {norm(root / b) for b in data.get("blocks", [])},
+        }
+    return out
+
+
+def source_commit() -> str:
+    """Short commit of this checkout, recorded so `status` can show what an
+    install came from. Empty when git is unavailable."""
+    try:
+        r = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"],
+                           capture_output=True, text=True, timeout=10)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def rel_to_root(path: Path, root: Path) -> str:
+    try:
+        return Path(os.path.relpath(path, root)).as_posix()
+    except ValueError:  # different drive on Windows
+        return path.as_posix()
+
+
+def prune_empty_dirs(dirs, root: Path):
+    """Remove now-empty directories, never climbing above `root`."""
+    root = norm(root)
+    for start in sorted(set(dirs), key=lambda p: -len(p.parts)):
+        d = start
+        if not (d == root or root in d.parents):  # e.g. a rule dir beside root
+            try:
+                d.rmdir()
+            except OSError:
+                pass
+            continue
+        while d == root or root in d.parents:
+            try:
+                d.rmdir()
+            except OSError:
+                break
+            d = d.parent
+
+
+def resolve_scope(a) -> str | None:
+    allowed = TARGETS[a.target][2]
+    if a.scope is None or a.dest:
+        return a.scope or allowed[0]
+    if a.scope not in allowed:
+        print(f"--target {a.target} does not support --scope {a.scope} "
+              f"(supported: {', '.join(allowed)}). Use --dest to pick a folder yourself.",
+              file=sys.stderr)
+        return None
+    return a.scope
 
 
 # --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
-def find_manifest_root(target: str, scope: str, dest: Path | None) -> Path | None:
-    plan = Plan(dry=True)
-    skills = discover_skills()
-    root = TARGETS[target][0](plan, skills, scope, dest)
-    return root
-
-
 def cmd_install(a) -> int:
-    skills = discover_skills()
+    all_skills = discover_skills()
+    skills = all_skills
     if a.skills:
         want = [s.strip() for s in a.skills.split(",") if s.strip()]
-        missing = [w for w in want if w not in skills]
+        missing = [w for w in want if w not in all_skills]
         if missing:
             print(f"unknown skills: {', '.join(missing)}", file=sys.stderr)
             return 2
-        skills = {k: v for k, v in skills.items() if k in want}
-    plan = Plan(a.dry_run)
+        chosen = want if a.no_deps else with_deps(all_skills, want)
+        added = [n for n in chosen if n not in want]
+        if added:
+            print(f"Also installing skills the selection depends on: {', '.join(added)}")
+        skills = {k: v for k, v in all_skills.items() if k in chosen}
+    scope = resolve_scope(a)
+    if scope is None:
+        return 2
     dest = Path(a.dest).expanduser().resolve() if a.dest else None
-    root = TARGETS[a.target][0](plan, skills, a.scope, dest)
-    save_manifest(plan, root, a.target)
+    plan = Plan()
+    root = norm(TARGETS[a.target][0](plan, skills, scope, dest))
+
+    manifests = load_manifests(root)
+    prev = manifests.get(a.target, {"files": set(), "blocks": set(), "path": None})
+    others = set().union(*[m["files"] for t, m in manifests.items() if t != a.target])
+    conflicts = [p for p, (content, _) in plan.writes.items()
+                 if p.exists() and p not in prev["files"] and p not in others
+                 and p.read_bytes() != content]
+    blocked = sorted({q for p in [*plan.writes, *plan.blocks] for q in p.parents if q.is_file()})
+    if blocked:
+        print("cannot create folders because these are files: "
+              + ", ".join(map(str, blocked)), file=sys.stderr)
+        return 3
+    if conflicts and not a.force:
+        print(f"{len(conflicts)} existing file(s) were not installed by this tool and "
+              "would be overwritten:", file=sys.stderr)
+        for p in conflicts[:10]:
+            print(f"  {p}", file=sys.stderr)
+        if len(conflicts) > 10:
+            print(f"  ... and {len(conflicts) - 10} more", file=sys.stderr)
+        print("Nothing was written. Move them away, pick another --dest, or pass "
+              "--force to overwrite.", file=sys.stderr)
+        return 3
+    stale = prev["files"] - set(plan.writes) - others
+
+    if not a.dry_run:
+        for p, (content, mode) in plan.writes.items():
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(content)
+            if mode is not None and os.name != "nt":
+                p.chmod(mode)
+        for p, body in plan.blocks.items():
+            write_block(p, body)
+        for p in stale:
+            if p.exists():
+                p.unlink()
+        prune_empty_dirs({p.parent for p in stale}, root)
+        root.mkdir(parents=True, exist_ok=True)
+        data = {"version": 2, "target": a.target, "source": source_commit(),
+                "files": sorted(rel_to_root(p, root) for p in plan.writes),
+                "blocks": sorted(rel_to_root(p, root) for p in plan.blocks)}
+        manifest_path(root, a.target).write_text(json.dumps(data, indent=2), encoding="utf-8")
+        if prev["path"] is not None and prev["path"].name == LEGACY_MANIFEST:
+            prev["path"].unlink()
+
     verb = "Would write" if a.dry_run else "Wrote"
-    print(f"{verb} {len(plan.created)} files, {len(plan.blocks)} marked blocks -> {root}")
-    for b in sorted(set(plan.blocks)):
+    print(f"{verb} {len(plan.writes)} files, {len(plan.blocks)} marked blocks -> {root}")
+    for b in sorted(plan.blocks):
         print(f"  marked block in {b}")
-    if a.target in ("claude", "codex", "gemini", "antigravity"):
+    if stale:
+        verb = "Would remove" if a.dry_run else "Removed"
+        print(f"{verb} {len(stale)} file(s) left over from the previous install.")
+    if conflicts:
+        print(f"--force: overwrote {len(conflicts)} file(s) not installed by this tool."
+              if not a.dry_run else f"--force: would overwrite {len(conflicts)} file(s).")
+    if a.target not in NO_RELOAD_TARGETS:
         print("Start a NEW session so the agent reloads skills.")
-    hw = [n for n in skills if n in HARDWARE_SKILLS]
-    if hw:
+    if any(n in HARDWARE_SKILLS for n in skills):
         print("Hardware skills included. Read rules/physical_robot_safety.md before real-robot use.")
     return 0
 
 
 def cmd_uninstall(a) -> int:
+    scope = resolve_scope(a)
+    if scope is None:
+        return 2
     dest = Path(a.dest).expanduser().resolve() if a.dest else None
-    root = find_manifest_root(a.target, a.scope, dest)
-    mf = root / MANIFEST
-    if not mf.exists():
-        print(f"no manifest at {mf}; nothing to uninstall", file=sys.stderr)
+    root = norm(TARGETS[a.target][0](Plan(), discover_skills(), scope, dest))
+    manifests = load_manifests(root)
+    mine = manifests.get(a.target)
+    if mine is None:
+        print(f"no manifest for target {a.target} in {root}; nothing to uninstall",
+              file=sys.stderr)
         return 1
-    data = json.loads(mf.read_text(encoding="utf-8"))
-    for f in data["files"]:
-        p = Path(f)
+    rest = [m for t, m in manifests.items() if t != a.target]
+    keep_files = set().union(*[m["files"] for m in rest])
+    keep_blocks = set().union(*[m["blocks"] for m in rest])
+    removed = 0
+    for p in mine["files"] - keep_files:
         if p.exists():
             p.unlink()
-    for b in data["blocks"]:
-        p = Path(b)
+            removed += 1
+    blocks = 0
+    for p in mine["blocks"] - keep_blocks:
         if p.exists():
-            rest = strip_block(p.read_text(encoding="utf-8")).strip()
-            if rest:
-                p.write_text(rest + "\n", encoding="utf-8")
+            text = strip_block(p.read_text(encoding="utf-8")).strip()
+            if text:
+                p.write_text(text + "\n", encoding="utf-8")
             else:
-                p.unlink()  # we created it; nothing else in it
-    mf.unlink()
-    # prune empty dirs
-    for f in sorted({Path(x).parent for x in data["files"]}, key=lambda p: -len(p.parts)):
-        for d in [f, *f.parents]:
-            try:
-                d.rmdir()
-            except OSError:
-                break
-    print(f"Removed {len(data['files'])} files and {len(data['blocks'])} marked blocks.")
+                p.unlink()  # nothing but our block was in it
+            blocks += 1
+    mine["path"].unlink()
+    prune_empty_dirs({p.parent for p in mine["files"]}, root)
+    print(f"Removed {removed} files and {blocks} marked blocks.")
+    shared = len(mine["files"] & keep_files)
+    if shared:
+        print(f"Kept {shared} file(s) still used by another installed target in {root}.")
+    return 0
+
+
+def cmd_status(a) -> int:
+    """Report what is installed for the current project and user. Read-only."""
+    dest = Path(a.dest).expanduser().resolve() if a.dest else None
+    now, found = source_commit(), 0
+    for target in ([a.target] if a.target else list(TARGETS)):
+        for scope in (("dest",) if dest else TARGETS[target][2]):
+            root = norm(TARGETS[target][0](Plan(), {}, scope, dest))
+            m = load_manifests(root).get(target)
+            if m is None:
+                continue
+            found += 1
+            skills = sorted({p.parent.name for p in m["files"] if p.name == "SKILL.md"}
+                            | {p.name[len("orp-skill-"):-3] for p in m["files"]
+                               if p.name.startswith("orp-skill-")})
+            missing = sum(1 for p in m["files"] if not p.exists())
+            src = m["source"] or "unknown"
+            age = "" if not now or not m["source"] else (
+                " (current)" if m["source"] == now else f" (this checkout is {now}; reinstall to update)")
+            print(f"{target} [{scope}] {root}")
+            print(f"  {len(skills)} skills, {len(m['files'])} files, source {src}{age}")
+            if missing:
+                print(f"  WARNING: {missing} installed file(s) are missing; reinstall to repair")
+            if a.verbose:
+                print("  " + ", ".join(skills))
+    if not found:
+        print("Nothing installed here" + (f" for target {a.target}." if a.target else "."))
     return 0
 
 
 def cmd_list(_a) -> int:
     print("Targets:")
-    for k, (_, d) in TARGETS.items():
-        print(f"  {k:12} {d}")
+    for k, (_, d, scopes) in TARGETS.items():
+        print(f"  {k:12} {d}  [scope: {', '.join(scopes)}]")
     print("\nSkills:")
-    for n, s in discover_skills().items():
+    for n in discover_skills():
         hw = "  [hardware]" if n in HARDWARE_SKILLS else ""
         print(f"  {n}{hw}")
     return 0
@@ -436,12 +716,22 @@ def main(argv=None) -> int:
     for name, fn in (("install", cmd_install), ("uninstall", cmd_uninstall)):
         sp = sub.add_parser(name)
         sp.add_argument("--target", required=True, choices=sorted(TARGETS))
-        sp.add_argument("--scope", choices=["user", "project"], default="project")
+        sp.add_argument("--scope", choices=["user", "project"],
+                        help="default: project where supported (see `list`)")
         sp.add_argument("--dest", help="override install root")
         if name == "install":
-            sp.add_argument("--skills", help="comma-separated subset")
+            sp.add_argument("--skills", help="comma-separated subset (dependencies are added)")
+            sp.add_argument("--no-deps", action="store_true",
+                            help="with --skills: do not add skills the selection links to")
+            sp.add_argument("--force", action="store_true",
+                            help="overwrite existing files this tool did not install")
             sp.add_argument("--dry-run", action="store_true")
         sp.set_defaults(fn=fn)
+    sp = sub.add_parser("status", help="show what is installed (read-only)")
+    sp.add_argument("--target", choices=sorted(TARGETS))
+    sp.add_argument("--dest", help="look in this install root")
+    sp.add_argument("-v", "--verbose", action="store_true", help="list skill names")
+    sp.set_defaults(fn=cmd_status)
     a = p.parse_args(argv)
     return a.fn(a)
 

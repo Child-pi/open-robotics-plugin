@@ -1,28 +1,105 @@
 # Harness notes
 
 All skills are `SKILL.md` directories (YAML frontmatter `name` + `description`,
-Markdown body, optional `scripts/` and `references/`). Harnesses that load that
-format natively get the directories copied. Others get a generated rule or index
-that tells the model when to read which `SKILL.md`.
+Markdown body, optional `scripts/` and `references/`). Every supported harness
+except ChatGPT loads that format natively, so the installer copies the
+directories into the place each harness scans. The `agents-md` target is the
+fallback for tools with no skill loader: it copies to `orp/` and writes a skill
+index into `AGENTS.md`.
 
-Link rewriting: upstream links to `../../rules/<file>`. Installed copies put
-rules in a sibling `_orp_rules/` directory and rewrite the links there. The
-Antigravity target keeps upstream layout and does not rewrite.
+## Where things go
 
-## Verify before relying
+| Target | Project scope | User scope |
+|---|---|---|
+| `claude` | `.claude/skills`, block in `CLAUDE.md` | `~/.claude/skills`, block in `~/.claude/CLAUDE.md` |
+| `codex` | `.agents/skills`, block in `AGENTS.md` | `~/.agents/skills`, block in `~/.codex/AGENTS.md` |
+| `gemini` | `.gemini/skills`, block in `GEMINI.md` | `~/.gemini/skills`, block in `~/.gemini/GEMINI.md` |
+| `cursor` | `.cursor/skills`, `.cursor/rules/orp-safety.mdc` | `~/.cursor/skills` |
+| `windsurf` | `.windsurf/skills`, `.windsurf/rules/orp-safety.md` | `~/.codeium/windsurf/skills` |
+| `cline` | `.cline/skills`, `.clinerules/orp-safety.md` | `~/.cline/skills` |
+| `copilot` | `.github/skills`, block in `.github/copilot-instructions.md` | `~/.copilot/skills`, block in `~/.copilot/copilot-instructions.md` |
+| `antigravity` | not supported | `~/.gemini/config/plugins/robotics` (upstream layout, sidecar included) |
+| `agents-md` | `orp/`, index block in `AGENTS.md` | `~/orp`, `~/AGENTS.md` |
+| `chatgpt` | `dist/chatgpt/` | not supported |
 
-I could not test every harness. Treat these as hypotheses and use `--dest`:
+With `--dest DIR`, `DIR` takes the place of the dot-folder: skills go to
+`DIR/skills` and the instruction or rule file goes inside `DIR`.
 
-- **Codex CLI**: user skills in `~/.codex/skills`; project scope uses `./.agents/skills`.
-- **Gemini CLI**: skills in `.gemini/skills`, context in `GEMINI.md`.
-- **Cursor / Windsurf**: rules are short pointers; the model must choose to open
-  the referenced SKILL.md, so results depend on rule-trigger behavior.
+Other tools, per their docs: **Roo Code**, **opencode** and **Zed** read
+`.agents/skills` (and `~/.agents/skills`), so `--target codex` covers them.
+Gemini CLI, Cursor and Copilot read `.agents/skills` as well, so one
+`--target codex` project install serves several tools at once.
 
-Verified here: the installer's own behavior (dry-run writes nothing, idempotent
-marked blocks, exact uninstall, safety rule links resolve) via `tests/`.
-Not verified here: any real robot, MuJoCo run, or live harness session.
+## What the installer changes in the copies
+
+The Antigravity target copies the upstream files byte for byte. Every other
+target makes three changes to the installed copies (never to this repo):
+
+1. Rules live in a sibling `_orp_rules/` folder inside the skills folder, and
+   links of the form `../../rules/<file>` are rewritten to point there.
+2. Each `SKILL.md` gets a one-paragraph note after the frontmatter. For hardware
+   skills it links the safety rule. For all skills it links `harness_notes.md`.
+   This keeps the safety rule reachable in harnesses and scopes that have no
+   always-loaded instruction file (for example Cursor at user scope).
+3. `_orp_rules/harness_notes.md` is generated from
+   [`adapters/harness_notes.md`](../adapters/harness_notes.md) with the real
+   install paths filled in. It tells the agent what `$PLUGIN_DIR`, `$SKILL_DIR`,
+   `<ArtifactDir>`, `run_command`, `BypassSandbox`, the aux pane and the
+   `gemini-*` model names mean outside Antigravity.
+
+## Known limits
+
+- **Skill-list budgets.** Codex caps the skill list at 2% of context or 8,000
+  characters, and the 19 descriptions here total about 8,000. If Codex shortens
+  them, install only what you need with `--skills`.
+- **Name collisions.** Names such as `iteration` or `motion-planning` are
+  generic. If you already have a skill folder with the same name, install stops
+  and lists it. Rename yours, or pass `--force` to replace it.
+- **`codex` and `agents-md` in one project** both write the marked block in
+  `AGENTS.md`, and the later install wins. Use one of them.
+- **Older harness versions** without skill support ignore the skills folder.
+  Use `--target agents-md` there; Cursor, Windsurf, Cline and Copilot all read
+  `AGENTS.md`.
+- **Cursor, Windsurf and Cline at user scope** get skills only. Their global
+  rules are not plain files in a stable place, so there is no always-on safety
+  rule; the note inside each hardware `SKILL.md` carries it instead.
+- **Windsurf** documentation now lives under Devin Desktop and calls
+  `.windsurf/` legacy while still reading it. If a later version drops it, use
+  `--target codex` (`.agents/skills`), which it also reads.
+- **ChatGPT.** Custom GPTs take at most 20 knowledge files, so the bundle is 20
+  flat files with the smallest skills merged into one. Projects on the free
+  plan take 5 files; concatenate the bundle yourself there.
+- **MuJoCo Studio.** The sidecar pane exists only in Antigravity. Elsewhere the
+  agent starts `studiod.py` and gives you a localhost URL. That path has not
+  been verified outside Antigravity.
+- **Windows** is not covered by CI.
+
+## Verified and not verified
+
+Verified here: the installer's own behavior via `tests/` (dry-run writes
+nothing, idempotent marked blocks, exact uninstall, targets sharing a project,
+no overwriting of foreign files, stale-file cleanup on reinstall, relative
+links resolve in every layout, no machine paths in project files, frontmatter
+within the Agent Skills spec limits), and a live Claude Code session.
+
+Not verified here: any real robot, and live sessions in every harness other
+than Claude Code. Install paths were taken from vendor documentation in
+November 2026:
+
+- Codex: <https://learn.chatgpt.com/docs/build-skills>
+- Gemini CLI: <https://geminicli.com/docs/cli/skills/>
+- Cursor: <https://cursor.com/docs/context/skills>, <https://cursor.com/docs/context/rules>
+- Windsurf: <https://docs.devin.ai/desktop/cascade/skills>
+- Cline: <https://docs.cline.bot/features/skills>
+- Roo Code: <https://roocodeinc.github.io/Roo-Code/features/skills>
+- Copilot: <https://code.visualstudio.com/docs/copilot/customization/agent-skills>
+- opencode: <https://opencode.ai/docs/skills/>
+- Zed: <https://zed.dev/docs/ai/skills>
+- Agent Skills spec: <https://agentskills.io/specification>
+- ChatGPT knowledge limits: <https://help.openai.com/en/articles/8843948-knowledge-in-gpts>
 
 ## Adding a harness
 
-Add a `t_<name>(plan, skills, scope, dest)` function to `tools/orp.py`, register
-it in `TARGETS`, and extend `tests/test_orp.py` (the all-targets test picks it up).
+Add a `native_target(...)` entry (or a `t_<name>(plan, skills, scope, dest)`
+function) to `tools/orp.py`, register it in `TARGETS` with its supported
+scopes, and extend `tests/test_orp.py` (the all-targets test picks it up).

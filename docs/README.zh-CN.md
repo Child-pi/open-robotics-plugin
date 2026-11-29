@@ -4,15 +4,62 @@
 
 技能内容来自 Google DeepMind 的 robotics-antigravity-plugin(Apache-2.0),详见 NOTICE。本项目与 Google 无关联。
 
-```bash
-python3 tools/orp.py list
-python3 tools/orp.py install --target claude --scope user --dry-run
-python3 tools/orp.py install --target claude --scope user
+## 一句话让你的 agent 自己安装
+
+在想用这些技能的项目里打开你的编程 agent,把对应那一句粘贴进去即可。agent 会读取 [INSTALL.md](../INSTALL.md),克隆本仓库、先预演、再安装,并汇报写入了什么。
+
+| 你用的 agent | 粘贴这一句 |
+|---|---|
+| **Claude Code** | `阅读 https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md 并照做,用 target claude 把机器人技能装到当前项目。` |
+| **OpenAI Codex CLI** | `阅读 https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md 并照做,用 target codex 把机器人技能装到当前项目。` |
+| **Gemini CLI** | `阅读 https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md 并照做,用 target gemini 把机器人技能装到当前项目。` |
+| **Cursor** | `阅读 https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md 并照做,用 target cursor 把机器人技能装到当前项目。` |
+| **Windsurf** | `阅读 https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md 并照做,用 target windsurf 把机器人技能装到当前项目。` |
+| **Cline** | `阅读 https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md 并照做,用 target cline 把机器人技能装到当前项目。` |
+| **GitHub Copilot** | `阅读 https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md 并照做,用 target copilot 把机器人技能装到当前项目。` |
+| **Roo Code / opencode / Zed** | `阅读 https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md 并照做,用 target codex 把机器人技能装到当前项目。` |
+| **Google Antigravity** | `阅读 https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md 并照做,用 target antigravity 把机器人技能装到我的所有项目。` |
+
+不在表里或不确定?用这句,agent 会自己判断 target:
+
+```text
+阅读 https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/INSTALL.md 并照做,把机器人技能装到当前项目。
 ```
+
+- 想让本机所有项目都能用:把"装到当前项目"换成"装到我的所有项目"。
+- 只想装几个:加一句"只装 mujoco-audit 和 motion-planning"。
+- 装完后**新开一个会话**,直接用大白话提机器人任务,agent 会自动加载匹配的技能,例如:"审计这个 MuJoCo model.xml 并修复不通过的项""在仿真里给 YAM 机械臂规划一条无碰撞轨迹"。agent 没自动选中时,点名即可:"用 sim2real-gauntlet 技能对比我的两个控制器"。
+- 以后更新或卸载:说"更新 open-robotics-plugin 技能"或"卸载 open-robotics-plugin 技能",INSTALL.md 里都有对应步骤。
+- ChatGPT 没有本地 agent,需要手动:按下面的命令用 `--target chatgpt` 生成 `dist/chatgpt/`,再照其中 `README.txt` 上传。
+
+## 手动安装
+
+```bash
+git clone https://github.com/eust-w/open-robotics-plugin
+cd open-robotics-plugin
+python3 tools/orp.py list                                            # 查看目标和技能
+python3 tools/orp.py install --target claude --scope user --dry-run  # 预演,不写入
+python3 tools/orp.py install --target claude --scope user            # 安装
+python3 tools/orp.py status                                          # 查看装在了哪里
+```
+
+把 `claude` 换成其他 target 即可。项目级安装请在该项目目录下运行,并去掉 `--scope user`。卸载用同样的参数加 `uninstall`。
+
+常用选项:`--scope user|project`、`--dest DIR`、`--skills a,b,c`(自动补齐依赖的技能,`--no-deps` 关闭)、`--force`、`--dry-run`。
+
+各工具的安装位置(项目级 / 用户级)见 [harnesses.md](harnesses.md)。除 ChatGPT 外,表中所有工具现在都原生加载 `SKILL.md`,所以装进去的是真正的 skill,而不是指向 skill 的规则文件。Roo Code、opencode、Zed 读 `.agents/skills`,用 `--target codex` 即可。
+
+安装器的保证:
+- 只删除自己装的东西。每个目标各有一份 `.orp-manifest.<target>.json`,同一项目装多个目标互不影响。
+- 不覆盖你的文件。遇到不是本工具装的同名文件(例如你自己的同名 skill)会直接停止,不写入任何内容;`--force` 可强制覆盖。
+- 对 `CLAUDE.md`、`AGENTS.md` 等共享文件的改动只在 `BEGIN/END open-robotics-plugin` 标记块内。
+- 项目级安装只写相对路径,生成的文件可以提交给同事使用。
+- 每个装好的 `SKILL.md` 顶部带一段说明:真机技能链接安全规则,所有技能链接 `harness_notes.md`(把 Antigravity 专有的工具名、`$PLUGIN_DIR`、侧边面板翻译成当前工具的做法)。
 
 注意:
 - 真机技能会移动机械臂。安装会同时带上安全规则;务必人在现场并能随时断电。
-- ChatGPT 访问不到 USB/串口,不能控制真机。
-- Codex/Gemini 的目标路径是尽力而为,未逐版本验证,可用 `--dest` 覆盖。
+- ChatGPT 访问不到 USB/串口,不能控制真机。Custom GPT 最多 20 个知识文件,打包结果正好控制在 20 个以内。
+- 除 Claude Code 外,其他工具的安装路径取自各家官方文档(2026 年 11 月),没有在产品里实测;版本不同时用 `--dest` 覆盖。
 - MuJoCo Studio sidecar 只适用于 Antigravity;其他工具直接运行 `studiod.py`。
 - 调用 Gemini 感知的技能需要 `GEMINI_API_KEY`。
+- Codex 的技能列表有约 8000 字符上限,19 个技能的描述刚好在这个量级,被截断时用 `--skills` 只装需要的。

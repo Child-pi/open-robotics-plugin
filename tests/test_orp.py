@@ -1,4 +1,4 @@
-import json, re, subprocess, sys, tempfile, unittest
+import json, os, re, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -7,8 +7,12 @@ sys.path.insert(0, str(REPO / "tools"))
 import orp  # noqa: E402
 
 
-def run(*args):
-    return subprocess.run([sys.executable, "-I", str(ORP), *args], capture_output=True, text=True)
+def run(*args, cwd=None):
+    return subprocess.run([sys.executable, "-I", str(ORP), *args], capture_output=True, text=True, cwd=cwd)
+
+
+def files(root):
+    return sorted(p.relative_to(root).as_posix() for p in Path(root).rglob("*") if p.is_file())
 
 
 def md_links(root: Path):
@@ -30,10 +34,6 @@ class T(unittest.TestCase):
         for n, v in s.items():
             self.assertTrue(v["description"], n)
 
-    def test_rewrite(self):
-        self.assertEqual(orp.rewrite_rule_links("[x](../../rules/a.md)", 0), "[x](../_orp_rules/a.md)")
-        self.assertEqual(orp.rewrite_rule_links("[x](../../rules/a.md)", 1), "[x](../../_orp_rules/a.md)")
-
     def test_all_targets_dry_and_real(self):
         for t in orp.TARGETS:
             with tempfile.TemporaryDirectory() as d:
@@ -52,10 +52,11 @@ class T(unittest.TestCase):
             for n in ("pick-and-place", "so101-bringup", "i2rt-yam-bringup", "workspace-calibration"):
                 txt = (sk / n / "SKILL.md").read_text()
                 self.assertNotIn("../../rules/", txt, n)
+                self.assertIn("../_orp_rules/" + orp.SAFETY_RULE, txt, n)
             self.assertTrue((sk / orp.RULES_DIR_NAME / orp.SAFETY_RULE).exists())
-            bad = [b for b in md_links(sk) if "_orp_rules" in b[1] or "rules/" in b[1]]
-            self.assertEqual(bad, [])
-            self.assertTrue((Path(d).parent / "CLAUDE.md").exists() or True)
+            self.assertEqual(md_links(sk), [])  # every relative link, not just rules
+            self.assertIn(orp.NOTES_NAME, (Path(d) / "CLAUDE.md").read_text())
+            self.assertTrue((sk / orp.RULES_DIR_NAME / orp.NOTES_NAME).exists())
             self.assertEqual(run("uninstall", "--target", "claude", "--dest", d).returncode, 0)
             self.assertFalse(any(p.is_file() for p in Path(d).rglob("*")))
 
@@ -75,17 +76,169 @@ class T(unittest.TestCase):
     def test_chatgpt_instruction_limit(self):
         with tempfile.TemporaryDirectory() as d:
             run("install", "--target", "chatgpt", "--dest", d)
-            self.assertLess(len((Path(d) / "chatgpt" / "instructions.md").read_text()), 8000)
+            root = Path(d) / "chatgpt"
+            instr = (root / "instructions.md").read_text()
+            self.assertLess(len(instr), 8000)
+            self.assertIn("ENVIRONMENT NOTE", instr)
+            for n in orp.discover_skills():
+                self.assertIn(f"`{n}`", instr)
+            know = list((root / "knowledge").iterdir())
+            self.assertTrue(all(k.is_file() for k in know))  # uploads are flat
+            self.assertLessEqual(len(know), orp.CHATGPT_KNOWLEDGE_MAX_FILES)
+            text = "".join(k.read_text() for k in know)
+            for n in orp.discover_skills():
+                self.assertIn(f"# SKILL: {n}\n", text)
+            self.assertIn("# RULE: " + orp.SAFETY_RULE, text)
 
     def test_antigravity_keeps_upstream_layout(self):
         with tempfile.TemporaryDirectory() as d:
             run("install", "--target", "antigravity", "--dest", d)
             root = Path(d) / "robotics"
             self.assertTrue((root / "plugin.json").exists())
-            self.assertEqual([b for b in md_links(root) if "rules" in b[1]], [])
+            self.assertEqual(md_links(root), [])
+            self.assertFalse((root / "rules" / orp.NOTES_NAME).exists())
 
     def test_unknown_skill_rejected(self):
         self.assertEqual(run("install", "--target", "claude", "--skills", "nope", "--dry-run").returncode, 2)
+
+    def test_frontmatter_portable(self):
+        # Limits shared by the strictest SKILL.md loaders.
+        for n, v in orp.discover_skills().items():
+            self.assertEqual(v["name"], n)
+            self.assertRegex(n, r"^[a-z0-9]+(-[a-z0-9]+)*$")
+            self.assertLessEqual(len(n), 64)
+            self.assertLessEqual(len(v["description"]), 1024, n)
+
+    def test_no_machine_paths_in_project_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            for t in ("claude", "codex", "gemini", "agents-md", "cursor", "windsurf", "cline", "copilot"):
+                self.assertEqual(run("install", "--target", t, cwd=d).returncode, 0, t)
+            for f in ("CLAUDE.md", "AGENTS.md", "GEMINI.md", ".clinerules/orp-safety.md",
+                      ".github/copilot-instructions.md", ".cursor/rules/orp-safety.mdc",
+                      ".windsurf/rules/orp-safety.md", "orp/rules/" + orp.NOTES_NAME,
+                      ".claude/skills/_orp_rules/" + orp.NOTES_NAME,
+                      ".agents/skills/iteration/SKILL.md", ".github/skills/_orp_rules/" + orp.NOTES_NAME):
+                text = (Path(d) / f).read_text()
+                self.assertNotIn(d, text, f)
+                self.assertNotIn(str(Path.home()), text, f)
+                self.assertNotRegex(text, r"\{(harness|plugin_dir|skills_dir|rules_dir)\}", f)
+            self.assertIn("`.claude/skills/_orp_rules/physical_robot_safety.md`", (Path(d) / "CLAUDE.md").read_text())
+            manifests = list(Path(d).rglob(".orp-manifest.*.json"))
+            self.assertEqual(len(manifests), 8)
+            for m in manifests:
+                self.assertNotIn(d, m.read_text(), m.name)
+            agents = (Path(d) / "AGENTS.md").read_text()
+            self.assertEqual(agents.count(orp.BEGIN), 1)  # codex and agents-md share the file
+            for sub in (".cursor", ".windsurf", ".cline", ".github", ".gemini", ".agents", ".claude"):
+                self.assertTrue((Path(d) / sub / "skills" / "iteration" / "SKILL.md").exists(), sub)
+                self.assertEqual(md_links(Path(d) / sub / "skills"), [], sub)
+            self.assertEqual(md_links(Path(d) / "orp"), [])
+            self.assertTrue((Path(d) / ".cursor/rules/orp-safety.mdc").read_text().startswith("---\ndescription:"))
+            for t in ("claude", "codex", "gemini", "agents-md", "cursor", "windsurf", "cline", "copilot"):
+                self.assertEqual(run("uninstall", "--target", t, cwd=d).returncode, 0, t)
+            self.assertEqual(files(d), [])
+            self.assertEqual(list(Path(d).iterdir()), [])
+
+    def test_targets_sharing_a_root_do_not_clobber_each_other(self):
+        with tempfile.TemporaryDirectory() as d:
+            for t in ("cursor", "windsurf"):
+                self.assertEqual(run("install", "--target", t, "--dest", d).returncode, 0)
+            self.assertEqual(run("uninstall", "--target", "cursor", "--dest", d).returncode, 0)
+            left = files(d)
+            self.assertNotIn("rules/orp-safety.mdc", left)
+            self.assertIn("rules/orp-safety.md", left)
+            self.assertIn("skills/iteration/SKILL.md", left)  # windsurf still needs it
+            self.assertEqual(run("uninstall", "--target", "windsurf", "--dest", d).returncode, 0)
+            self.assertEqual(files(d), [])
+
+    def test_existing_foreign_files_are_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as d:
+            mine = Path(d) / "skills" / "iteration" / "SKILL.md"
+            mine.parent.mkdir(parents=True)
+            mine.write_text("my own skill\n")
+            r = run("install", "--target", "claude", "--dest", d)
+            self.assertEqual(r.returncode, 3, r.stderr)
+            self.assertEqual(files(d), ["skills/iteration/SKILL.md"])
+            self.assertEqual(mine.read_text(), "my own skill\n")
+            self.assertEqual(run("install", "--target", "claude", "--dest", d, "--force").returncode, 0)
+            self.assertNotEqual(mine.read_text(), "my own skill\n")
+
+    def test_reinstall_removes_stale_files_and_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(run("install", "--target", "claude", "--dest", d).returncode, 0)
+            self.assertEqual(run("install", "--target", "claude", "--dest", d).returncode, 0)
+            r = run("install", "--target", "claude", "--dest", d, "--skills", "motion-planning")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(sorted(p.name for p in (Path(d) / "skills").iterdir()),
+                             [orp.RULES_DIR_NAME, "motion-planning"])
+            self.assertEqual(run("uninstall", "--target", "claude", "--dest", d).returncode, 0)
+            self.assertEqual(files(d), [])
+
+    def test_legacy_manifest_is_migrated(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = Path(d) / "skills" / "gone" / "SKILL.md"
+            old.parent.mkdir(parents=True)
+            old.write_text("x")
+            (Path(d) / orp.LEGACY_MANIFEST).write_text(json.dumps(
+                {"target": "claude", "files": [str(old)], "blocks": []}))
+            self.assertEqual(run("install", "--target", "claude", "--dest", d).returncode, 0)
+            self.assertFalse(old.exists())
+            self.assertFalse((Path(d) / orp.LEGACY_MANIFEST).exists())
+            self.assertTrue((Path(d) / ".orp-manifest.claude.json").exists())
+
+    def test_skill_subset_pulls_dependencies(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = run("install", "--target", "claude", "--dest", d, "--skills", "pick-and-place")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            got = {p.name for p in (Path(d) / "skills").iterdir()}
+            self.assertLessEqual({"pick-and-place", "workspace-calibration", "motion-planning"}, got)
+            self.assertEqual(md_links(Path(d) / "skills" / "pick-and-place"), [])
+        with tempfile.TemporaryDirectory() as d:
+            run("install", "--target", "claude", "--dest", d, "--skills", "pick-and-place", "--no-deps")
+            self.assertEqual({p.name for p in (Path(d) / "skills").iterdir()},
+                             {"pick-and-place", orp.RULES_DIR_NAME})
+
+    def test_status_reports_installs_and_missing_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            r = run("status", cwd=d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(files(d), [])  # read-only
+            run("install", "--target", "cursor", "--skills", "motion-planning", cwd=d)
+            r = run("status", "--target", "cursor", "-v", cwd=d)
+            self.assertIn("cursor [project]", r.stdout)
+            self.assertIn("1 skills", r.stdout)
+            self.assertIn("motion-planning", r.stdout)
+            self.assertNotIn("WARNING", r.stdout)
+            (Path(d) / ".cursor/skills/motion-planning/SKILL.md").unlink()
+            self.assertIn("1 installed file(s) are missing", run("status", "--target", "cursor", cwd=d).stdout)
+
+    def test_unsupported_scope_rejected(self):
+        self.assertEqual(run("install", "--target", "chatgpt", "--scope", "user", "--dry-run").returncode, 2)
+        self.assertEqual(run("install", "--target", "antigravity", "--scope", "project", "--dry-run").returncode, 2)
+
+    def test_file_in_the_way_is_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / ".clinerules").write_text("old single-file rules\n")
+            r = run("install", "--target", "cline", cwd=d)
+            self.assertEqual(r.returncode, 3, r.stderr)
+            self.assertEqual(files(d), [".clinerules"])
+
+    def test_every_hardware_skill_can_reach_the_safety_rule(self):
+        self.assertLessEqual(orp.HARDWARE_SKILLS, set(orp.discover_skills()))
+        with tempfile.TemporaryDirectory() as d:
+            run("install", "--target", "cursor", "--dest", d)
+            for n in orp.discover_skills():
+                head = (Path(d) / "skills" / n / "SKILL.md").read_text().split("\n# ", 1)[0]
+                self.assertTrue(head.startswith("---\nname: " + n + "\n"), n)
+                self.assertIn(orp.NOTES_NAME, head, n)
+                self.assertEqual(orp.SAFETY_RULE in head, n in orp.HARDWARE_SKILLS, n)
+        with tempfile.TemporaryDirectory() as d:
+            run("install", "--target", "antigravity", "--dest", d)  # upstream files untouched
+            for n, s in orp.discover_skills().items():
+                self.assertEqual((Path(d) / "robotics" / "skills" / n / "SKILL.md").read_bytes(),
+                                 (s["dir"] / "SKILL.md").read_bytes(), n)
 
 
 if __name__ == "__main__":
