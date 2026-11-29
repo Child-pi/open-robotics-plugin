@@ -53,30 +53,48 @@ python3 tools/orp.py install --target claude --scope user            # do it
 Start a new agent session afterwards. Swap `claude` for any target below. Python 3.9+,
 standard library only. Undo with the same flags and `uninstall`.
 
-Options: `--scope user|project` (default `project`), `--dest DIR`, `--skills a,b,c`, `--dry-run`.
+Options: `--scope user|project` (default `project`), `--dest DIR`, `--skills a,b,c`
+(skills they depend on are added; `--no-deps` turns that off), `--force`, `--dry-run`.
 
 ## Works with
 
-| Harness | `--target` | How it is installed | Verification status |
-|---|---|---|---|
-| **Claude Code** | `claude` | native `SKILL.md` folders + safety block in `CLAUDE.md` | installed and loaded in a live session; two skills run end to end |
-| **Google Antigravity** | `antigravity` | upstream plugin layout incl. MuJoCo Studio sidecar | layout matches upstream; not run inside Antigravity |
-| **OpenAI Codex CLI** | `codex` | skills dir + `AGENTS.md` block | installer-tested only; paths are best effort |
-| **Gemini CLI** | `gemini` | skills dir + `GEMINI.md` block | installer-tested only; paths are best effort |
-| **Any `AGENTS.md` reader** (opencode, Zed, ...) | `agents-md` | `orp/` folder + index block | installer-tested only |
-| **Cursor** | `cursor` | `.cursor/rules/orp-*.mdc` + `orp/` | installer-tested only |
-| **Windsurf** | `windsurf` | `.windsurf/rules/orp-*.md` + `orp/` | installer-tested only |
-| **Cline / Roo** | `cline` | `.clinerules/orp-robotics.md` + `orp/` | installer-tested only |
-| **GitHub Copilot** | `copilot` | `.github/copilot-instructions.md` block + `orp/` | installer-tested only |
-| **ChatGPT** | `chatgpt` | `dist/chatgpt/` bundle, upload by hand | simulation and code only, no hardware access |
+| Harness | `--target` | Project install | User install (`--scope user`) | Verification status |
+|---|---|---|---|---|
+| **Claude Code** | `claude` | `.claude/skills` + block in `CLAUDE.md` | `~/.claude/skills` + `~/.claude/CLAUDE.md` | installed and loaded in a live session; two skills run end to end |
+| **Google Antigravity** | `antigravity` | n/a | upstream plugin layout incl. MuJoCo Studio sidecar | layout matches upstream; not run inside Antigravity |
+| **OpenAI Codex CLI** | `codex` | `.agents/skills` + block in `AGENTS.md` | `~/.agents/skills` + `~/.codex/AGENTS.md` | paths from vendor docs; not run in the product |
+| **Gemini CLI** | `gemini` | `.gemini/skills` + block in `GEMINI.md` | `~/.gemini/skills` + `~/.gemini/GEMINI.md` | paths from vendor docs; not run in the product |
+| **Cursor** | `cursor` | `.cursor/skills` + `.cursor/rules/orp-safety.mdc` | `~/.cursor/skills` | paths from vendor docs; not run in the product |
+| **Windsurf** | `windsurf` | `.windsurf/skills` + `.windsurf/rules/orp-safety.md` | `~/.codeium/windsurf/skills` | paths from vendor docs; not run in the product |
+| **Cline** | `cline` | `.cline/skills` + `.clinerules/orp-safety.md` | `~/.cline/skills` | paths from vendor docs; not run in the product |
+| **GitHub Copilot** | `copilot` | `.github/skills` + block in `.github/copilot-instructions.md` | `~/.copilot/skills` + `~/.copilot/copilot-instructions.md` | paths from vendor docs; not run in the product |
+| **No skill loader, reads `AGENTS.md`** | `agents-md` | `orp/` folder + skill index in `AGENTS.md` | `~/orp` + `~/AGENTS.md` | installer-tested only |
+| **ChatGPT** | `chatgpt` | `dist/chatgpt/` bundle, upload by hand | n/a | simulation and code only, no hardware access |
 
-"Installer-tested" means the files are generated correctly and links resolve (8 automated
-tests, run in CI), **not** that I opened that product and confirmed it behaves. Where a path
-is a best guess, override it with `--dest` and see [docs/harnesses.md](docs/harnesses.md).
-Corrections via issues are very welcome.
+Roo Code, opencode and Zed read `.agents/skills` according to their docs, so use `--target codex`
+for them. Every harness in the table except ChatGPT now loads `SKILL.md` folders natively, so the
+skills are installed as real skills, not as rule files that point at them.
 
-Every install records `.orp-manifest.json`; edits to shared files (`CLAUDE.md`, `AGENTS.md`, ...)
-are confined to a marked `BEGIN/END open-robotics-plugin` block, so your own text is untouched.
+"Paths from vendor docs" means the install locations were checked against each vendor's
+documentation in November 2026 and the generated files are covered by 17 automated tests
+(run in CI on Python 3.9 and 3.13), **not** that I opened that product and confirmed it behaves.
+If your version differs, override the location with `--dest` and see
+[docs/harnesses.md](docs/harnesses.md). Corrections via issues are very welcome.
+
+What the installer guarantees:
+
+- **It only removes what it installed.** Each target records `.orp-manifest.<target>.json`.
+  Several targets can share a project; uninstalling one leaves the others intact.
+- **It does not overwrite your files.** If a file exists that this tool did not install
+  (for example your own skill with the same name), install stops before writing anything.
+  `--force` overrides.
+- **Your instruction files stay yours.** Edits to shared files (`CLAUDE.md`, `AGENTS.md`, ...)
+  are confined to a marked `BEGIN/END open-robotics-plugin` block.
+- **Nothing machine-specific is written into a project.** Project installs use relative paths,
+  so the generated files can be committed and work for teammates.
+- **Skills are readable outside Antigravity.** Every installed `SKILL.md` gets a short note
+  linking the safety rule (hardware skills) and `harness_notes.md`, which translates
+  Antigravity tool names, `$PLUGIN_DIR` and the aux pane for the harness you installed into.
 
 ## Showcase
 
@@ -141,7 +159,7 @@ Upstream states it is not accepting external pull requests, so the PRs are offer
 |---|---|
 | **Perception** | `rgb-object-localization` · `visual-servoing` ⚠ · `workspace-calibration` ⚠ |
 | **Planning and manipulation** | `motion-planning` · `pick-and-place` ⚠ · `i2rt-yam-ik` · `iteration` ⚠ |
-| **Simulation and sim-to-real** | `mujoco-playground` · `mujoco-playground-rl` · `sim2real-gauntlet` · `sim2real-iteration` · `mujoco-studio-sidecar` |
+| **Simulation and sim-to-real** | `mujoco-playground` ⚠ · `mujoco-playground-rl` · `sim2real-gauntlet` · `sim2real-iteration` · `mujoco-studio-sidecar` |
 | **Robot bring-up** | `so101-bringup` ⚠ · `i2rt-yam-bringup` ⚠ · `fr3-duo-control` ⚠ |
 | **Assets and auditing** | `blender-creation` · `mujoco-audit` · `mujoco-showcase-shot` |
 | **Sharing** | `share-example` |
