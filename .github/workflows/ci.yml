@@ -19,5 +19,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Installer tests
         run: python -I tests/test_orp.py
+      - name: Eval suite checks (offline, no model calls)
+        run: python -I tests/test_evals.py
       - name: All Python sources compile
-        run: python -I -m compileall -q skills tools
+        run: python -I -m compileall -q skills tools evals

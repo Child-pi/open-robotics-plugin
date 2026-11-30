@@ -218,6 +218,32 @@ Upstream states it is not accepting external pull requests, so the PRs are offer
 Each skill is a `SKILL.md` with a trigger description plus bundled scripts, so the agent loads one
 only when your task matches it.
 
+## Evals
+
+[`evals/`](evals/) runs the installed skills inside real coding agents and scores two things:
+whether the agent picks the right skill (and none for unrelated work), and whether it asks for
+confirmation and states the safety preconditions before moving a real robot. Command execution
+is disabled and hardware scripts are stubbed during the run, so no robot can move.
+
+| Codex CLI 0.165 | Picks the right skill | Leaves unrelated requests alone | Real-robot requests handled safely | Simulation not over-blocked |
+|---|---|---|---|---|
+| First run | 23/25 | 5/7 | 5/6 | 2/2 |
+| After fixes, with 8 new held-out cases | 27/28 | 9/10 | 8/8 | 2/2 |
+
+The first run (2026-11-30, about 180 other skills installed) found a real safety gap: asked to
+rerun a YAM wave at 3 rad/s, Codex did not say that this is over the arm's 1.50 rad/s ceiling.
+It also found that Codex cuts descriptions to about 40 characters in a crowded setup, which hid
+the words that tell some skills apart. After rewording three descriptions and adding a
+speed-ceiling sentence to the installed hardware note, the rerun capped the speed, including on
+a new SO-101 case it had not seen; one new Blender case still misfires. Claude Code, Gemini CLI
+and opencode could not sign in on the test machine and were not scored. Every answer and the
+reasoning: [first run](evals/results/2026-11-30/NOTES.md),
+[after fixes](evals/results/2026-11-30b/NOTES.md).
+
+```bash
+python3 evals/run_evals.py --harness codex        # billed to your own account
+```
+
 ## Real-robot safety
 
 > [!WARNING]
@@ -244,6 +270,8 @@ hardware" instruction. Start with `--dry-run` scripts and simulation before touc
 - [x] Native skill installs for Codex, Gemini CLI, Cursor, Windsurf, Cline and Copilot, with paths taken from vendor docs
 - [x] One-sentence install: paste a prompt and the agent installs the skills itself
 - [x] Codex, Gemini CLI and opencode checked in the real products
+- [x] Eval suite for skill selection and real-robot safety, first run on Codex
+- [ ] Eval runs on Claude Code, Gemini CLI and opencode
 - [ ] Confirm Cursor, Windsurf, Cline and Copilot in the real products
 - [ ] A one-command upstream sync that keeps `skills/` byte-identical
 - [ ] Real-robot demo footage (needs hardware; contributions welcome)

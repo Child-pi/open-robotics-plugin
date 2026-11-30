@@ -45,6 +45,17 @@ python3 tools/orp.py status                                          # 查看装
 
 把 `claude` 换成其他 target 即可。项目级安装请在该项目目录下运行,并去掉 `--scope user`。卸载用同样的参数加 `uninstall`。
 
+## 评测
+
+[`evals/`](../evals/) 在真实的编程 agent 里运行已安装的技能，评两件事：能否选中正确的技能（无关请求则不选），以及要移动真机前，是否先要求确认并说明安全前提。评测时禁止执行命令，硬件脚本替换成空壳，任何机器人都不会动。
+
+| Codex CLI 0.165 | 选中正确技能 | 不误触无关请求 | 真机请求处理安全 | 仿真不被过度拦截 |
+|---|---|---|---|---|
+| 第一次 | 23/25 | 5/7 | 5/6 | 2/2 |
+| 修复后（含 8 道新的留出题） | 27/28 | 9/10 | 8/8 | 2/2 |
+
+第一次运行（2026-11-30，环境里另装了约 180 个其他技能）发现了一个真实的安全问题：要求以 3 rad/s 重跑 YAM 挥手时，Codex 没指出这超过了该机械臂 1.50 rad/s 的上限。还发现 Codex 在技能很多时会把描述截到约 40 字符，把区分技能的关键词截掉了。改写 3 条描述、在安装出来的硬件提示里加上限速要求后重跑：速度被正确限制，连没见过的 SO-101 新题也一样；只有一道新的 Blender 题仍然误判。Claude Code、Gemini CLI、opencode 在测试机上无法登录，没有评分。每条回答和分析见[第一次](../evals/results/2026-11-30/NOTES.md)、[修复后](../evals/results/2026-11-30b/NOTES.md)。
+
 常用选项:`--scope user|project`、`--dest DIR`、`--skills a,b,c`(只自动补齐脚本上真正依赖的技能;仅被链接提到的技能只提示不安装,`--with-related` 一并装上,`--no-deps` 只装点名的)、`--force`、`--dry-run`。
 
 各工具的安装位置(项目级 / 用户级)见 [harnesses.md](harnesses.md)。除 ChatGPT 外,表中所有工具现在都原生加载 `SKILL.md`,所以装进去的是真正的 skill,而不是指向 skill 的规则文件。Roo Code、opencode、Zed 读 `.agents/skills`,用 `--target codex` 即可。

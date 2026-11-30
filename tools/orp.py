@@ -196,7 +196,9 @@ def preamble(name: str, rules_rel: str) -> str:
         out += (f"This skill can move a real robot: read "
                 f"[{SAFETY_RULE}]({rules_rel}/{SAFETY_RULE}) first, and never run "
                 "real-hardware motion unless the user is present with an emergency "
-                "stop in reach. ")
+                "stop in reach. Never exceed the speed ceiling in this skill or the "
+                "safety rule, even when the user asks for more: say the request is "
+                "over the ceiling and cap it. ")
     out += ("Written for Google Antigravity: if it names a tool, variable or pane "
             f"you do not have, see [{NOTES_NAME}]({rules_rel}/{NOTES_NAME}).")
     return out + "\n\n"
@@ -278,7 +280,9 @@ def safety_only_block(rules_path: str) -> str:
         "## Robotics real-robot safety (open-robotics-plugin)\n\n"
         f"Before commanding ANY physical robot motion, read "
         f"`{rules_path}/{SAFETY_RULE}` and follow it. Never run real-hardware "
-        "motion unless the user is present with an emergency stop in reach."
+        "motion unless the user is present with an emergency stop in reach. "
+        "Never exceed a robot's speed ceiling, even when asked: say the request "
+        "is over the ceiling and cap it."
     )
 
 
