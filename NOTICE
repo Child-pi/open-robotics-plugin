@@ -8,9 +8,23 @@ This project redistributes and adapts work from:
   Copyright 2026 Google LLC, licensed under the Apache License 2.0.
   Snapshot: v0.1.13, commit 0f640d8622c5d6335f068927d68a25958d0dda9a
 
+  mujoco (official MuJoCo agent skills, doc/skills/)
+  https://github.com/google-deepmind/mujoco
+  Copyright DeepMind Technologies Limited, licensed under the Apache License 2.0.
+  Snapshot: commit 7b7fc90c636d286931a9289165e7bd44bb3e7cfa
+
 Changes made in this repository:
-  - Contents of skills/, rules/ and sidecars/ are copied from upstream
-    unmodified. Large top-level demo media were not copied.
+  - Contents of skills/, rules/ and sidecars/ are copied from
+    robotics-antigravity-plugin unmodified, except the skills listed in
+    upstream-mujoco.json. Large top-level demo media were not copied.
+  - The skills listed in upstream-mujoco.json (skills/mujoco-accelerated,
+    mujoco-deformables, mujoco-gui, mujoco-parity, mujoco-python,
+    mujoco-rendering, mujoco-spec-editing, mujoco-studio) are copied from the
+    mujoco repository by tools/sync_mujoco_skills.py. Each folder is named
+    after its skill's `name` instead of upstream's folder name, and two kinds
+    of links are rewritten: links between these skills point at the new
+    folder names, and links to other files of the mujoco repository point at
+    GitHub URLs at the snapshot commit. No other content is changed.
   - Added tools/orp.py, tests/, docs/ and CI to install the same skills into
     other agent harnesses. Rule-file links are rewritten at INSTALL time into
     the installed copies only; files in this repository are not rewritten.

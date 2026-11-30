@@ -18,5 +18,13 @@
   "sim2real-iteration": "Compare robot controller versions: paired sim episodes, failure forking, preflight audits and critic review with robosim_gauntlet. Not RL training.",
   "so101-bringup": "SO-101 arm bring-up: environment check, arm discovery, STS3215 calibration, cameras and wave smoke test. Only for a physical SO-101.",
   "visual-servoing": "Robot visual servoing: eye-in-hand IBVS to align the gripper on a target before grasping (SO-101, YAM, MuJoCo). Not for non-robot vision.",
-  "workspace-calibration": "Robot workspace calibration: reusable .robot_calibration.json, surface height, hand-eye checks and camera staleness before manipulation."
+  "workspace-calibration": "Robot workspace calibration: reusable .robot_calibration.json, surface height, hand-eye checks and camera staleness before manipulation.",
+  "mujoco-accelerated": "MuJoCo GPU/TPU batch simulation with MJX (JAX) or MJWarp (CUDA): parallel rollouts, differentiable physics, contact sizing. Not CPU stepping.",
+  "mujoco-deformables": "MuJoCo soft bodies: cables, cloth and FEM flex objects (flexcomp, MjSpec make_flex), attaching, tuning and benchmarking them. Not rigid-only models.",
+  "mujoco-gui": "MuJoCo Studio UI in Dear ImGui/ImPlot: panel layout, alignment, tooltips, ID stack and theming for viewer plugins. Only for MuJoCo tools.",
+  "mujoco-parity": "MuJoCo CPU vs MJWarp/MJX parity: debug trajectory divergence, missing contacts and float32 force differences stage by stage.",
+  "mujoco-python": "MuJoCo Python simulation (import mujoco): MjModel/MjData, stepping loops, named access, sensors, batch rollouts and sysid on CPU.",
+  "mujoco-rendering": "MuJoCo offscreen rendering: RGB, depth and segmentation images with mujoco.Renderer or mjr_render, cameras and MUJOCO_GL. Not interactive viewers.",
+  "mujoco-spec-editing": "MuJoCo model authoring with MjSpec/MJCF: add bodies, geoms, joints and actuators, attach sub-models, tune defaults and contacts.",
+  "mujoco-studio": "MuJoCo Studio plugins in code: SimPlugin/ViewerPlugin, Snapshot/Event messages, hot reload, launch_web/native viewers. For the studiod daemon also use mujoco-studio-sidecar."
 }

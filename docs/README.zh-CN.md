@@ -2,7 +2,7 @@
 
 把机器人 agent 技能(MuJoCo 仿真、感知、运动规划、sim2real、真机 bring-up)一次安装到多种 agent 工具里:Claude Code、Antigravity、Codex、Gemini CLI、Cursor、Windsurf、Cline、Copilot、任意读 AGENTS.md 的工具,以及 ChatGPT(仅限仿真和代码,手动上传)。
 
-技能内容来自 Google DeepMind 的 robotics-antigravity-plugin(Apache-2.0),详见 NOTICE。本项目与 Google 无关联。
+共 27 个技能:19 个来自 Google DeepMind 的 robotics-antigravity-plugin,8 个是 MuJoCo 仓库自带的官方技能(`mujoco-python`、`mujoco-spec-editing`、`mujoco-rendering`、`mujoco-studio`、`mujoco-gui`、`mujoco-accelerated`、`mujoco-parity`、`mujoco-deformables`),均为 Apache-2.0,详见 NOTICE。官方 MuJoCo 技能由 `tools/sync_mujoco_skills.py` 从上游固定版本导入,只改写了链接;装 `mujoco-studio-sidecar` 时会自动带上它依赖的 `mujoco-studio`;`--target antigravity` 默认不装这 8 个,因为 Antigravity 应用商店已经自带。本项目与 Google 无关联。
 
 ## 一句话让你的 agent 自己安装
 
@@ -70,7 +70,7 @@ python3 tools/orp.py status                                          # 查看装
 注意:
 - 真机技能会移动机械臂。安装会同时带上安全规则;务必人在现场并能随时断电。
 - ChatGPT 访问不到 USB/串口,不能控制真机。Custom GPT 最多 20 个知识文件,打包结果正好控制在 20 个以内。
-- Claude Code、Codex CLI 0.165、Gemini CLI 0.38、opencode 已在产品里实测:19 个技能全部加载,Codex 对 6 个测试请求全部选中正确技能。Cursor、Windsurf、Cline、Copilot 的路径取自各家官方文档(2026 年 11 月),尚未实测;版本不同时用 `--dest` 覆盖。
+- Claude Code、Codex CLI 0.165、Gemini CLI 0.38、opencode 已在产品里实测:技能全部加载(现为 27 个),Codex 对 6 个测试请求全部选中正确技能。Cursor、Windsurf、Cline、Copilot 的路径取自各家官方文档(2026 年 11 月),尚未实测;版本不同时用 `--dest` 覆盖。
 - Codex 和 Gemini CLI 共用 `.agents/skills` 一份副本,两个都装也不会重复或冲突;旧版装在 `.gemini/skills` 的副本重装时会自动迁移。
 - MuJoCo Studio 侧边面板只在 Antigravity 里有;其他工具由 agent 运行 `studiod.py`,你在浏览器里打开它给的地址。已用 `mujoco` 4.0.1 实测:画面正常渲染,热重载和上下文接口都可用。
 - 注意:`mujoco` 4.0.1 的 Studio 查看器监听所有网卡且没有密码(无参数可改),同一局域网的人能打开并看到日志和文件路径。用完请停掉,在公共网络上请开防火墙。

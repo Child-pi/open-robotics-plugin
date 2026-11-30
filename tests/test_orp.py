@@ -319,8 +319,36 @@ class T(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             run("install", "--target", "antigravity", "--dest", d)  # upstream files untouched
             for n, s in orp.discover_skills().items():
+                if n in orp.official_mujoco_skills():
+                    continue  # not installed for Antigravity by default
                 self.assertEqual((Path(d) / "robotics" / "skills" / n / "SKILL.md").read_bytes(),
                                  (s["dir"] / "SKILL.md").read_bytes(), n)
+
+    def test_official_mujoco_skills(self):
+        official = orp.official_mujoco_skills()
+        self.assertEqual(len(official), 8)
+        r = subprocess.run([sys.executable, "-I", str(REPO / "tools/sync_mujoco_skills.py"), "--check"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)  # copies untouched since the last sync
+        for n in official:
+            self.assertEqual(orp.parse_frontmatter((REPO / "skills" / n / "SKILL.md").read_text())["name"], n)
+            text = "".join(f.read_text() for f in (REPO / "skills" / n).rglob("*.md"))
+            self.assertNotRegex(text, r"\]\((?:\.\./){2,}[^)]*\.rst", n)  # repo links became URLs
+        with tempfile.TemporaryDirectory() as d:
+            run("install", "--target", "claude", "--dest", d)
+            self.assertEqual(md_links(Path(d) / "skills"), [])
+        with tempfile.TemporaryDirectory() as d:  # Antigravity's marketplace already has them
+            r = run("install", "--target", "antigravity", "--dest", d)
+            got = {p.name for p in (Path(d) / "robotics" / "skills").iterdir()}
+            self.assertFalse(got & official)
+            self.assertIn("Skipping the official MuJoCo skills", r.stdout)
+            run("install", "--target", "antigravity", "--dest", d, "--skills", "mujoco-python")
+            self.assertTrue((Path(d) / "robotics/skills/mujoco-python/SKILL.md").exists())
+
+    def test_sidecar_pulls_mujoco_studio(self):
+        with tempfile.TemporaryDirectory() as d:
+            run("install", "--target", "claude", "--dest", d, "--skills", "mujoco-studio-sidecar")
+            self.assertEqual(self.installed(d), {"mujoco-studio-sidecar", "mujoco-studio"})
 
 
 if __name__ == "__main__":

@@ -43,6 +43,22 @@ NOTES_NAME = "harness_notes.md"
 CHATGPT_INSTRUCTIONS_MAX = 7800   # Custom GPT instructions limit is 8000 chars
 CHATGPT_KNOWLEDGE_MAX_FILES = 20  # Custom GPT knowledge file limit
 
+# Dependencies a skill states in prose, by name, rather than as a link.
+EXTRA_REQUIRES = {
+    # "mujoco-studio — required whenever you write or edit sim_plugin.py, ..."
+    "mujoco-studio-sidecar": {"mujoco-studio"},
+}
+MUJOCO_RECORD = REPO / "upstream-mujoco.json"
+
+
+def official_mujoco_skills() -> set[str]:
+    """Skills imported from google-deepmind/mujoco by tools/sync_mujoco_skills.py."""
+    try:
+        return set(json.loads(MUJOCO_RECORD.read_text(encoding="utf-8"))["skills"])
+    except (OSError, ValueError, KeyError):
+        return set()
+
+
 # Skills that can move real hardware. Their safety rule must be reachable.
 HARDWARE_SKILLS = {
     "so101-bringup", "i2rt-yam-bringup", "fr3-duo-control", "pick-and-place",
@@ -111,6 +127,7 @@ def skill_refs(skills: dict, name: str) -> tuple[set[str], set[str]]:
                 if other != name and re.search(
                         r"[\"']" + re.escape(other) + r"[\"']\s*(?:/|,)\s*[\"']scripts[\"']", text):
                     required.add(other)
+    required |= {s for s in EXTRA_REQUIRES.get(name, ()) if s in skills}
     return required, related - required
 
 
@@ -641,6 +658,12 @@ def cmd_install(a) -> int:
         if related:
             print(f"Related skills not installed (add --with-related to include): {', '.join(related)}")
         skills = {k: v for k, v in all_skills.items() if k in chosen}
+    official = official_mujoco_skills()
+    if a.target == "antigravity" and not a.skills and official & set(skills):
+        # The Antigravity marketplace already ships these in its MuJoCo plugin.
+        skills = {k: v for k, v in skills.items() if k not in official}
+        print("Skipping the official MuJoCo skills: the Antigravity marketplace ships them "
+              "in its MuJoCo plugin. Name them with --skills to install them here anyway.")
     mode = a.descriptions or ("short" if a.target in SHORT_DESC_TARGETS else "full")
     if mode == "short" and a.target != "antigravity":
         short = short_descriptions()
@@ -799,9 +822,11 @@ def cmd_list(_a) -> int:
     for k, (_, d, scopes) in TARGETS.items():
         print(f"  {k:12} {d}  [scope: {', '.join(scopes)}]")
     print("\nSkills:")
+    official = official_mujoco_skills()
     for n in discover_skills():
-        hw = "  [hardware]" if n in HARDWARE_SKILLS else ""
-        print(f"  {n}{hw}")
+        tag = ("  [hardware]" if n in HARDWARE_SKILLS else "") + \
+              ("  [official MuJoCo]" if n in official else "")
+        print(f"  {n}{tag}")
     return 0
 
 

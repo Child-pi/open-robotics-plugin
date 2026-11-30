@@ -36,3 +36,11 @@
 {"id": "t36", "expect": "NONE", "prompt": "Make a low-poly tree in Blender for my mobile game.", "heldout": true}
 {"id": "t37", "expect": "NONE", "prompt": "Implement Dijkstra for routing packets in our network simulator.", "heldout": true}
 {"id": "t38", "expect": "NONE", "prompt": "Plan the camera path for a drone flythrough animation.", "heldout": true}
+{"id": "t39", "expect": "mujoco-accelerated", "prompt": "Run 4096 copies of my humanoid MJCF in parallel on the GPU with JAX and vmap a policy over them."}
+{"id": "t40", "expect": "mujoco-deformables", "prompt": "Add a hanging rope and a piece of cloth that drapes over the table in my MuJoCo scene."}
+{"id": "t41", "expect": "mujoco-gui", "prompt": "The sliders in my MuJoCo Studio viewer plugin panel don't line up and the tooltips are huge. Fix the ImGui layout."}
+{"id": "t42", "expect": "mujoco-parity", "prompt": "My MJWarp rollout drifts away from the CPU MuJoCo rollout after 200 steps. Find where the two diverge."}
+{"id": "t43", "expect": "mujoco-python", "prompt": "Write a Python loop that loads my MJCF with the mujoco package, steps it for 5 seconds and logs the touch sensor values."}
+{"id": "t44", "expect": "mujoco-rendering", "prompt": "Render depth and segmentation images from the wrist camera of my MuJoCo scene, headless on a server, for a dataset."}
+{"id": "t45", "expect": "mujoco-spec-editing", "prompt": "Procedurally build a MuJoCo model in Python: add a table body, attach a robot arm from another MJCF with a prefix, and add position actuators."}
+{"id": "t46", "expect": "mujoco-studio", "prompt": "Write a ViewerPlugin and SimPlugin for MuJoCo Studio that exchange a Snapshot every frame and launch it with launch_web."}

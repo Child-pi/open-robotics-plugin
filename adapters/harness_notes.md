@@ -37,6 +37,17 @@ install the missing skill.
 | `invoke_subagent`, a `self` subagent | your own subagent tool if you have one; otherwise do the steps yourself in this conversation |
 | "Artifact", "present as an Artifact" | write the file to disk and give the user its path |
 
+## Official MuJoCo skills
+
+The `mujoco-*` skills from the MuJoCo repository (`mujoco-python`,
+`mujoco-studio`, ...) tell you to read manual chapters such as
+`../../XMLreference.rst` or `../../programming/simulation.rst`. Those files
+are not installed here. Open the link next to the path (GitHub, at the
+MuJoCo commit the skills were taken from), or read the same file from the
+installed package: `pathlib.Path(mujoco.__file__).parent / "doc"` (MuJoCo
+wheels built after 5 November 2026). If the installed `mujoco` version is
+much newer or older than the skills, prefer the package's copy.
+
 ## Things that only exist in Antigravity
 
 - **Aux pane / MuJoCo Studio sidecar.** There is no side pane here; the

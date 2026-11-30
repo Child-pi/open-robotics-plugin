@@ -1,0 +1,39 @@
+{
+  "repository": "https://github.com/google-deepmind/mujoco",
+  "commit": "7b7fc90c636d286931a9289165e7bd44bb3e7cfa",
+  "source": "doc/skills/",
+  "skills": {
+    "mujoco-accelerated": {
+      "upstream_dir": "doc/skills/accelerated",
+      "sha256": "3a7229a2991829be7540ab78ba348540b098157502fb7de07491745161ccbf51"
+    },
+    "mujoco-deformables": {
+      "upstream_dir": "doc/skills/deformables",
+      "sha256": "3c7a2beef034621166e1b87eb94d9ba36131ca8c7ce6ae1b15fbdea88ce0f2d4"
+    },
+    "mujoco-gui": {
+      "upstream_dir": "doc/skills/gui",
+      "sha256": "9a355b2d7d8e59120d4f3b3abe5f9714428a79c1b703d3c33026f844a1b14644"
+    },
+    "mujoco-parity": {
+      "upstream_dir": "doc/skills/parity",
+      "sha256": "ccb4e09ea5ee2e73552bb0fd5b1a7624c2c7b54c2dfa520c47595b3de7698eb2"
+    },
+    "mujoco-python": {
+      "upstream_dir": "doc/skills/python",
+      "sha256": "4127dda3b57a96743614bc617ef3c5d2499ade91404cb02e0d2a6c9d5c6000e6"
+    },
+    "mujoco-rendering": {
+      "upstream_dir": "doc/skills/rendering",
+      "sha256": "aab051b362df7235ce3be2b4fb3b4bbdc7c2b94cd64253ee06327948a3590709"
+    },
+    "mujoco-spec-editing": {
+      "upstream_dir": "doc/skills/spec_editing",
+      "sha256": "2ba5c0c1bb1346f6b2fb0e9456a119a06d68cba2ba2e99cb34890de916719998"
+    },
+    "mujoco-studio": {
+      "upstream_dir": "doc/skills/studio",
+      "sha256": "025a03568fcea6b051335901084cdd14e3cfb1c3d8b07e39a9e1fd3ac4855958"
+    }
+  }
+}

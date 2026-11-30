@@ -7,7 +7,7 @@
 [![CI](https://github.com/eust-w/open-robotics-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/eust-w/open-robotics-plugin/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)](tools/orp.py)
-[![Skills](https://img.shields.io/badge/skills-19-8A2BE2)](#whats-inside)
+[![Skills](https://img.shields.io/badge/skills-27-8A2BE2)](#whats-inside)
 [![Harness targets](https://img.shields.io/badge/harness%20targets-10-2EA44F)](#works-with)
 [![Simulation only](https://img.shields.io/badge/showcase-MuJoCo%20simulation-orange)](#showcase)
 
@@ -109,8 +109,8 @@ installs exactly what you named.
 |---|---|---|---|---|
 | **Claude Code** | `claude` | `.claude/skills` + block in `CLAUDE.md` | `~/.claude/skills` + `~/.claude/CLAUDE.md` | installed and loaded in a live session; two skills run end to end |
 | **Google Antigravity** | `antigravity` | n/a | upstream plugin layout incl. MuJoCo Studio sidecar | layout matches upstream; not run inside Antigravity |
-| **OpenAI Codex CLI** | `codex` | `.agents/skills` + block in `AGENTS.md` | `~/.agents/skills` + `~/.codex/AGENTS.md` | **verified in the product: Codex CLI 0.165, all 19 skills loaded and 6/6 test requests matched** |
-| **Gemini CLI** | `gemini` | `.agents/skills` + block in `GEMINI.md` | `~/.agents/skills` + `~/.gemini/GEMINI.md` | **verified in the product: Gemini CLI 0.38, all 19 skills discovered, no conflicts** |
+| **OpenAI Codex CLI** | `codex` | `.agents/skills` + block in `AGENTS.md` | `~/.agents/skills` + `~/.codex/AGENTS.md` | **verified in the product: Codex CLI 0.165, all 27 skills loaded and 6/6 test requests matched** |
+| **Gemini CLI** | `gemini` | `.agents/skills` + block in `GEMINI.md` | `~/.agents/skills` + `~/.gemini/GEMINI.md` | **verified in the product: Gemini CLI 0.38, all 27 skills discovered, no conflicts** |
 | **Cursor** | `cursor` | `.cursor/skills` + `.cursor/rules/orp-safety.mdc` | `~/.cursor/skills` | paths from vendor docs; not run in the product |
 | **Windsurf** | `windsurf` | `.windsurf/skills` + `.windsurf/rules/orp-safety.md` | `~/.codeium/windsurf/skills` | paths from vendor docs; not run in the product |
 | **Cline** | `cline` | `.cline/skills` + `.clinerules/orp-safety.md` | `~/.cline/skills` | paths from vendor docs; not run in the product |
@@ -119,7 +119,7 @@ installs exactly what you named.
 | **ChatGPT** | `chatgpt` | `dist/chatgpt/` bundle, upload by hand | n/a | simulation and code only, no hardware access |
 
 Roo Code, opencode and Zed read `.agents/skills` according to their docs, so use `--target codex`
-for them (opencode checked: all 19 skills discovered). Codex and Gemini CLI share one copy in
+for them (opencode checked: all 27 skills discovered). Codex and Gemini CLI share one copy in
 `.agents/skills`, so installing both targets does not duplicate anything. Every harness in the table except ChatGPT now loads `SKILL.md` folders natively, so the
 skills are installed as real skills, not as rule files that point at them.
 
@@ -204,7 +204,9 @@ Upstream states it is not accepting external pull requests, so the PRs are offer
 
 ## What's inside
 
-19 skills. Items marked ⚠ command real hardware.
+27 skills: 19 from Google DeepMind's robotics plugin and 8 official MuJoCo skills from the
+[MuJoCo repository](https://github.com/google-deepmind/mujoco/tree/main/doc/skills). Items marked ⚠
+command real hardware.
 
 | Area | Skills |
 |---|---|
@@ -214,6 +216,13 @@ Upstream states it is not accepting external pull requests, so the PRs are offer
 | **Robot bring-up** | `so101-bringup` ⚠ · `i2rt-yam-bringup` ⚠ · `fr3-duo-control` ⚠ |
 | **Assets and auditing** | `blender-creation` · `mujoco-audit` · `mujoco-showcase-shot` |
 | **Sharing** | `share-example` |
+| **MuJoCo itself** (official) | `mujoco-python` · `mujoco-spec-editing` · `mujoco-rendering` · `mujoco-studio` · `mujoco-gui` · `mujoco-accelerated` · `mujoco-parity` · `mujoco-deformables` |
+
+The official MuJoCo skills cover the library itself: the Python API, building models with
+`MjSpec`, rendering, Studio plugins, MJX/MJWarp on GPU and soft bodies. `mujoco-studio-sidecar`
+depends on `mujoco-studio`, so installing the sidecar alone brings it along. They are skipped for
+`--target antigravity`, whose marketplace already ships them; `tools/sync_mujoco_skills.py`
+refreshes them from upstream.
 
 Each skill is a `SKILL.md` with a trigger description plus bundled scripts, so the agent loads one
 only when your task matches it.
@@ -259,7 +268,7 @@ hardware" instruction. Start with `--dry-run` scripts and simulation before touc
 - Skills that call Gemini perception models use `GEMINI_API_KEY` when it is set. Without it they fall back to saving the camera frames for the agent's own vision, which works in any harness whose model can read images.
 - The MuJoCo Studio sidecar is an Antigravity side panel and is only installed for `--target antigravity`. Elsewhere the agent runs `studiod.py` and you open the URL it gives you in a browser. Checked outside Antigravity with `mujoco` 4.0.1: the viewer renders, hot reload and the context API work. `sidecar://` links in skill text only resolve in Antigravity.
 - **The Studio viewer is open to your local network.** `mujoco` 4.0.1 binds it on all interfaces with no password and no option to change that, so anyone on the same network can watch it and see logs and file paths. Stop the daemon when you are done; on shared networks use a firewall.
-- The seven MuJoCo API skills (`mujoco-python`, ...) are not included; install them from [google-deepmind/mujoco](https://github.com/google-deepmind/mujoco/tree/main/doc/skills).
+- The official MuJoCo skills point to manual chapters (`XMLreference.rst`, ...) on GitHub at the commit they were copied from. If your installed `mujoco` is much newer, the copy in `mujoco/doc/` inside the package is the better reference; `harness_notes.md` tells the agent this.
 - Running `sim2real-gauntlet` needs extra setup because its own dependency list does not resolve; the working recipe is in the [run record](examples/sim2real-gauntlet-run/RUN_RECORD.md).
 
 ## Roadmap
@@ -292,6 +301,7 @@ If this saves you time, a ⭐ helps other people find it.
 
 Skills, rules and sidecar: Google LLC and DeepMind Technologies Limited, Apache-2.0, from
 [robotics-antigravity-plugin](https://github.com/google-deepmind/robotics-antigravity-plugin)
-v0.1.13 (commit `0f640d8`). Installer, tests, docs and showcase: this repository, Apache-2.0.
+v0.1.13 (commit `0f640d8`). Official MuJoCo skills: DeepMind Technologies Limited, Apache-2.0,
+from [mujoco](https://github.com/google-deepmind/mujoco/tree/main/doc/skills) (commit `7b7fc90`). Installer, tests, docs and showcase: this repository, Apache-2.0.
 Robot models used in the clips are fetched at run time from MuJoCo Menagerie under their own
 licences and are not stored here. See [NOTICE](NOTICE) and [LICENSE](LICENSE).

@@ -73,6 +73,18 @@ replaced by plain text ending in "(skill `<name>` is not installed)", so the
 agent is not sent to a file that does not exist. Skills that mention another
 skill by name only, without a path, are not tracked.
 
+## Official MuJoCo skills
+
+The eight `mujoco-*` skills from the MuJoCo repository are imported by
+`tools/sync_mujoco_skills.py`, pinned to the commit in `upstream-mujoco.json`.
+`python3 tools/sync_mujoco_skills.py --check` confirms the copies were not
+edited since; `--ref <commit>` refreshes them. They install like every other
+skill, except for `--target antigravity`, which skips them unless named with
+`--skills` because Antigravity's marketplace MuJoCo plugin already has them.
+Rechecked on 2026-11-30 with all 27 skills: Gemini CLI and opencode discover
+27/27, and a Codex trigger run picks each of the eight for a request written
+for it ([results](../evals/results/2026-11-30c/summary.md)).
+
 ## Known limits
 
 - **Skill-list budgets.** Codex shortens every description evenly when the
