@@ -130,7 +130,8 @@ class T(unittest.TestCase):
                 self.assertNotIn(d, m.read_text(), m.name)
             agents = (Path(d) / "AGENTS.md").read_text()
             self.assertEqual(agents.count(orp.BEGIN), 1)  # codex and agents-md share the file
-            for sub in (".cursor", ".windsurf", ".cline", ".github", ".gemini", ".agents", ".claude"):
+            self.assertFalse((Path(d) / ".gemini").exists())  # gemini shares .agents with codex
+            for sub in (".cursor", ".windsurf", ".cline", ".github", ".agents", ".claude"):
                 self.assertTrue((Path(d) / sub / "skills" / "iteration" / "SKILL.md").exists(), sub)
                 self.assertEqual(md_links(Path(d) / sub / "skills"), [], sub)
             self.assertEqual(md_links(Path(d) / "orp"), [])
@@ -224,6 +225,55 @@ class T(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:  # flat layout gets the same treatment
             run("install", "--target", "agents-md", "--dest", d, "--skills", "mujoco-audit")
             self.assertEqual(md_links(Path(d) / "orp"), [])
+
+    def test_short_descriptions(self):
+        short = orp.short_descriptions()
+        self.assertEqual(set(short), set(orp.discover_skills()))
+        for n, v in short.items():
+            self.assertLessEqual(len(v), 200, n)
+        with tempfile.TemporaryDirectory() as d:
+            run("install", "--target", "codex", "--dest", d)  # default: short
+            for n, v in short.items():
+                fm = orp.parse_frontmatter((Path(d) / "skills" / n / "SKILL.md").read_text())
+                self.assertEqual((fm["name"], fm["description"]), (n, v))
+                self.assertIn("metadata:", (Path(d) / "skills" / n / "SKILL.md").read_text().split("\n---\n")[0])
+        with tempfile.TemporaryDirectory() as d:
+            run("install", "--target", "claude", "--dest", d)  # default: full
+            for n, s in orp.discover_skills().items():
+                fm = orp.parse_frontmatter((Path(d) / "skills" / n / "SKILL.md").read_text())
+                self.assertEqual(fm["description"], s["description"])
+        with tempfile.TemporaryDirectory() as d:
+            run("install", "--target", "claude", "--dest", d, "--descriptions", "short")
+            fm = orp.parse_frontmatter((Path(d) / "skills" / "mujoco-audit" / "SKILL.md").read_text())
+            self.assertEqual(fm["description"], short["mujoco-audit"])
+
+    def test_codex_and_gemini_share_one_copy(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            for t in ("codex", "gemini"):
+                self.assertEqual(run("install", "--target", t, cwd=d).returncode, 0, t)
+            self.assertTrue((Path(d) / ".agents/skills/iteration/SKILL.md").exists())
+            self.assertIn(orp.BEGIN, (Path(d) / "GEMINI.md").read_text())
+            self.assertIn(orp.BEGIN, (Path(d) / "AGENTS.md").read_text())
+            run("uninstall", "--target", "gemini", cwd=d)
+            self.assertTrue((Path(d) / ".agents/skills/iteration/SKILL.md").exists())  # codex still needs it
+            self.assertFalse((Path(d) / "GEMINI.md").exists())
+            run("uninstall", "--target", "codex", cwd=d)
+            self.assertEqual(files(d), [])
+
+    def test_old_gemini_install_is_moved(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            old = Path(d) / ".gemini" / "skills" / "iteration" / "SKILL.md"
+            old.parent.mkdir(parents=True)
+            old.write_text("old copy")
+            (Path(d) / ".gemini" / ".orp-manifest.gemini.json").write_text(json.dumps(
+                {"version": 2, "target": "gemini", "files": ["skills/iteration/SKILL.md"], "blocks": ["../GEMINI.md"]}))
+            r = run("install", "--target", "gemini", cwd=d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("Moved the earlier install", r.stdout)
+            self.assertFalse((Path(d) / ".gemini").exists())
+            self.assertTrue((Path(d) / ".agents/skills/iteration/SKILL.md").exists())
 
     def test_full_install_keeps_every_link(self):
         with tempfile.TemporaryDirectory() as d:

@@ -13,7 +13,7 @@ tool, use theirs.
 |---|---|
 | Claude Code | `claude` |
 | OpenAI Codex CLI | `codex` |
-| Gemini CLI | `gemini` |
+| Gemini CLI | `gemini` (shares `.agents/skills` with `codex`) |
 | Cursor | `cursor` |
 | Windsurf | `windsurf` |
 | Cline | `cline` |

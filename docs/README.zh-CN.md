@@ -59,7 +59,8 @@ python3 tools/orp.py status                                          # 查看装
 注意:
 - 真机技能会移动机械臂。安装会同时带上安全规则;务必人在现场并能随时断电。
 - ChatGPT 访问不到 USB/串口,不能控制真机。Custom GPT 最多 20 个知识文件,打包结果正好控制在 20 个以内。
-- 除 Claude Code 外,其他工具的安装路径取自各家官方文档(2026 年 11 月),没有在产品里实测;版本不同时用 `--dest` 覆盖。
+- Claude Code、Codex CLI 0.165、Gemini CLI 0.38、opencode 已在产品里实测:19 个技能全部加载,Codex 对 6 个测试请求全部选中正确技能。Cursor、Windsurf、Cline、Copilot 的路径取自各家官方文档(2026 年 11 月),尚未实测;版本不同时用 `--dest` 覆盖。
+- Codex 和 Gemini CLI 共用 `.agents/skills` 一份副本,两个都装也不会重复或冲突;旧版装在 `.gemini/skills` 的副本重装时会自动迁移。
 - MuJoCo Studio sidecar 只适用于 Antigravity;其他工具直接运行 `studiod.py`。
-- 调用 Gemini 感知的技能需要 `GEMINI_API_KEY`。
-- Codex 的技能列表有约 8000 字符上限,19 个技能的描述刚好在这个量级,被截断时用 `--skills` 只装需要的。
+- 调用 Gemini 感知的技能在设置了 `GEMINI_API_KEY` 时走 Gemini;没设置时自动保存相机画面交给 agent 自己的视觉能力看,任何能读图的工具都可用。
+- Codex 会在技能很多时把每条描述均匀截短(实测 196 个技能时只剩约 40 字符)。`codex`、`gemini` 目标默认安装精简描述(`adapters/short_descriptions.json`),保证前 40 字符就能说明用途;想要上游原文用 `--descriptions full`。上游源文件不会被修改。

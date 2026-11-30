@@ -1,0 +1,22 @@
+{
+  "_comment": "Compact skill descriptions for harnesses that shorten long skill lists (Codex cuts every description evenly when many skills are installed, down to about 40 characters). The first 40 characters must name the robot, tool or task on their own. Used for --target codex and gemini by default, and for any target with --descriptions short. Upstream SKILL.md files are never changed.",
+  "blender-creation": "Build MuJoCo assets in Blender: model, texture and calibrate MJCF/.mjz objects from a URL, photo or text. Not for non-MuJoCo Blender or CAD work.",
+  "fr3-duo-control": "Franka FR3 Duo dual-arm robot: bring-up, homing and control via pylibfranka, on hardware or in MuJoCo sim. Only when the user names Franka Duo or FR3 Duo.",
+  "i2rt-yam-bringup": "I2RT YAM arm bring-up: install the i2rt SDK, set up CAN on Linux or macOS, run the wave smoke test. Only for YAM robots.",
+  "i2rt-yam-ik": "I2RT YAM / YAM Pro inverse kinematics: joint targets and local Cartesian moves with Mink + DAQP. Only for YAM arms.",
+  "iteration": "Robot task iteration: split a manipulation task into stages, test each, review rollout videos, verify the result. For code that makes a real or sim robot move.",
+  "motion-planning": "Robot arm motion planning: collision-free trajectories near obstacles, containers, doors or apertures (SO-101, YAM, ALOHA, MuJoCo). Not eye-in-hand servoing.",
+  "mujoco-audit": "MuJoCo asset audit: validate and fix MJCF/.mjz/mjSpec models with static checks and a 10-scenario physics test. Only when MuJoCo is named.",
+  "mujoco-playground": "MuJoCo Playground controllers for SO-101, YAM, G1 or WXAI in sim and zero-shot sim-to-real. Default for those robots; not for RL training.",
+  "mujoco-playground-rl": "MuJoCo Playground RL: create, train (RSL-RL), monitor and deploy locomotion, dexterous or vision RL tasks. Not for non-RL controllers.",
+  "mujoco-showcase-shot": "MuJoCo turntable video: render a studio-lit 360-degree showcase .mp4 and keyframe sheet of an MJCF/.mjz asset. Only for MuJoCo assets.",
+  "mujoco-studio-sidecar": "MuJoCo Studio live viewer: run the studiod daemon, scaffold a Studio workspace, check status, read captured frames. Only for MuJoCo.",
+  "pick-and-place": "Robot pick-and-place: grasp, move, rotate, stack, bin or place objects in sim or on hardware, with gripper and wrist helpers. Not for bring-up alone.",
+  "rgb-object-localization": "Robot object localization from RGB cameras: metric 3D position and orientation of grasp targets without depth (SO-101, YAM, ALOHA, MuJoCo).",
+  "share-example": "Share a robotics demo: package transcript, files and videos into a scrubbed bundle with a GitHub Discussions link. Not for repos, PRs or issues.",
+  "sim2real-gauntlet": "Sim2real gauntlet: verify a MuJoCo manipulation controller across perturbation tiers T0-T4 with safety grading and paired CRN. Not RL training.",
+  "sim2real-iteration": "Sim2real controller iteration: preflight audits, episode forking, paired comparisons and critic review with robosim_gauntlet. Not RL training.",
+  "so101-bringup": "SO-101 arm bring-up: environment check, arm discovery, STS3215 calibration, cameras and wave smoke test. Only for a physical SO-101.",
+  "visual-servoing": "Robot visual servoing: eye-in-hand IBVS to align the gripper on a target before grasping (SO-101, YAM, MuJoCo). Not for non-robot vision.",
+  "workspace-calibration": "Robot workspace calibration: reusable .robot_calibration.json, surface height, hand-eye checks and camera staleness before manipulation."
+}

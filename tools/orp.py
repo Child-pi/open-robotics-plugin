@@ -30,6 +30,10 @@ SKILLS_SRC = REPO / "skills"
 RULES_SRC = REPO / "rules"
 SIDECARS_SRC = REPO / "sidecars"
 NOTES_SRC = REPO / "adapters" / "harness_notes.md"
+SHORT_DESC_SRC = REPO / "adapters" / "short_descriptions.json"
+# Targets whose harness shortens long skill lists; they get the compact
+# descriptions unless --descriptions full is given.
+SHORT_DESC_TARGETS = ("codex", "gemini")
 LEGACY_MANIFEST = ".orp-manifest.json"
 BEGIN = "<!-- BEGIN open-robotics-plugin -->"
 END = "<!-- END open-robotics-plugin -->"
@@ -198,11 +202,30 @@ def preamble(name: str, rules_rel: str) -> str:
     return out + "\n\n"
 
 
+def short_descriptions() -> dict[str, str]:
+    if not SHORT_DESC_SRC.is_file():
+        return {}
+    data = json.loads(SHORT_DESC_SRC.read_text(encoding="utf-8"))
+    return {k: v for k, v in data.items() if not k.startswith("_")}
+
+
+def set_description(text: str, desc: str) -> str:
+    """Replace the frontmatter `description` (one line or a folded block)."""
+    m = re.match(r"---\n(.*?\n)---\n", text, re.S)
+    if not m:
+        return text
+    fm = re.sub(r"^description:[^\n]*\n(?:[ \t]+[^\n]*\n|[ \t]*\n(?=[ \t]))*",
+                "description: " + json.dumps(desc, ensure_ascii=False) + "\n",
+                m.group(1), count=1, flags=re.M)
+    return "---\n" + fm + "---\n" + text[m.end():]
+
+
 def copy_skill(plan: Plan, name: str, src: Path, dst: Path, rules_rel: str | None,
-               absent: set[str] = frozenset()):
+               absent: set[str] = frozenset(), desc: str | None = None):
     """rules_rel: where the rules dir is, relative to the installed skill dir.
     None keeps the files byte-identical to upstream (Antigravity layout).
-    absent: skills that exist in this repo but are not part of this install."""
+    absent: skills that exist in this repo but are not part of this install.
+    desc: replacement frontmatter description (None keeps upstream's)."""
     for f in sorted(src.rglob("*")):
         if f.is_dir() or "__pycache__" in f.parts or f.name == ".DS_Store":
             continue
@@ -218,6 +241,8 @@ def copy_skill(plan: Plan, name: str, src: Path, dst: Path, rules_rel: str | Non
             up = "../" * (len(rel.parts) - 1)
             text = re.sub(r"(?:\.\./)+rules/", up + rules_rel + "/", text)
         if rel.as_posix() == "SKILL.md":
+            if desc:
+                text = set_description(text, desc)
             m = re.match(r"---\n.*?\n---\n", text, re.S)
             head = m.group(0) if m else ""
             text = head + "\n" + preamble(name, rules_rel) + text[len(head):].lstrip("\n")
@@ -308,7 +333,8 @@ def native_skills(plan, skills, home: Path, base: Path | None, harness: str,
     rules_dir = skills_dir / RULES_DIR_NAME
     absent = set(discover_skills()) - set(skills)
     for name, s in skills.items():
-        copy_skill(plan, name, s["dir"], skills_dir / name, f"../{RULES_DIR_NAME}", absent)
+        copy_skill(plan, name, s["dir"], skills_dir / name, f"../{RULES_DIR_NAME}", absent,
+                   s.get("short"))
     rules_p, plugin_p = show(rules_dir, base), show(home, base)
     copy_rules(plan, rules_dir, {"harness": harness, "plugin_dir": plugin_p,
                                  "skills_dir": show(skills_dir, base), "rules_dir": rules_p},
@@ -351,15 +377,20 @@ t_claude = native_target(
     dest_layout={"home": ".", "mem": "CLAUDE.md"})
 # `.agents/skills` + AGENTS.md is also read by Gemini CLI, Cursor, Roo Code,
 # opencode, Zed and Copilot according to their docs (see docs/harnesses.md).
+# Codex and Gemini CLI share `.agents/skills`: Gemini reads it before
+# `.gemini/skills`, so a second copy there only produced "skill conflict"
+# warnings (seen with Gemini CLI 0.38). Both targets can be installed side by
+# side; each keeps its own manifest and instruction file.
+AGENTS_HARNESS = "an agent that reads `.agents/skills` (Codex, Gemini CLI, opencode, ...)"
 t_codex = native_target(
-    "OpenAI Codex CLI",
+    AGENTS_HARNESS,
     project={"home": ".agents", "mem": "AGENTS.md"},
     user={"home": ".agents", "mem": ".codex/AGENTS.md"},
     dest_layout={"home": ".", "mem": "AGENTS.md"})
 t_gemini = native_target(
-    "Gemini CLI",
-    project={"home": ".gemini", "mem": "GEMINI.md"},
-    user={"home": ".gemini", "mem": ".gemini/GEMINI.md"},
+    AGENTS_HARNESS,
+    project={"home": ".agents", "mem": "GEMINI.md"},
+    user={"home": ".agents", "mem": ".gemini/GEMINI.md"},
     dest_layout={"home": ".", "mem": "GEMINI.md"})
 t_cursor = native_target(
     "Cursor",
@@ -411,7 +442,8 @@ def t_agents_md(plan, skills, scope, dest):
     orp = root / "orp"
     absent = set(discover_skills()) - set(skills)
     for name, s in skills.items():
-        copy_skill(plan, name, s["dir"], orp / "skills" / name, "../../rules", absent)
+        copy_skill(plan, name, s["dir"], orp / "skills" / name, "../../rules", absent,
+                   s.get("short"))
     sp, rp, pp = show(orp / "skills", base), show(orp / "rules", base), show(orp, base)
     copy_rules(plan, orp / "rules", {"harness": "an AGENTS.md-aware agent", "plugin_dir": pp,
                                      "skills_dir": sp, "rules_dir": rp}, absent=absent)
@@ -498,6 +530,9 @@ TARGETS = {
     "chatgpt": (t_chatgpt, "ChatGPT Custom GPT / Project bundle (manual upload)", ("project",)),
 }
 NO_RELOAD_TARGETS = ("agents-md", "chatgpt")
+# Install roots used by earlier versions, relative to the project or home
+# directory. An install found there is moved to the current root.
+LEGACY_ROOTS = {"gemini": ".gemini"}
 
 
 # --------------------------------------------------------------------------
@@ -562,10 +597,11 @@ def prune_empty_dirs(dirs, root: Path):
                 pass
             continue
         while d == root or root in d.parents:
-            try:
-                d.rmdir()
-            except OSError:
-                break
+            if d.exists():  # already removed: keep climbing
+                try:
+                    d.rmdir()
+                except OSError:
+                    break
             d = d.parent
 
 
@@ -601,6 +637,11 @@ def cmd_install(a) -> int:
         if related:
             print(f"Related skills not installed (add --with-related to include): {', '.join(related)}")
         skills = {k: v for k, v in all_skills.items() if k in chosen}
+    mode = a.descriptions or ("short" if a.target in SHORT_DESC_TARGETS else "full")
+    if mode == "short" and a.target != "antigravity":
+        short = short_descriptions()
+        skills = {k: dict(v, description=short[k], short=short[k]) if k in short else v
+                  for k, v in skills.items()}
     scope = resolve_scope(a)
     if scope is None:
         return 2
@@ -630,6 +671,15 @@ def cmd_install(a) -> int:
               "--force to overwrite.", file=sys.stderr)
         return 3
     stale = prev["files"] - set(plan.writes) - others
+    legacy = None
+    if not dest and a.target in LEGACY_ROOTS:
+        old_root = norm((Path.home() if scope == "user" else Path.cwd()) / LEGACY_ROOTS[a.target])
+        if old_root != root:
+            old = load_manifests(old_root)
+            if a.target in old:
+                legacy = (old_root, old[a.target])
+                keep = set().union(*[m["files"] for t, m in old.items() if t != a.target])
+                stale |= legacy[1]["files"] - set(plan.writes) - keep
 
     if not a.dry_run:
         for p, (content, mode) in plan.writes.items():
@@ -643,6 +693,9 @@ def cmd_install(a) -> int:
             if p.exists():
                 p.unlink()
         prune_empty_dirs({p.parent for p in stale}, root)
+        if legacy is not None:
+            legacy[1]["path"].unlink()
+            prune_empty_dirs({p.parent for p in legacy[1]["files"]}, legacy[0])
         root.mkdir(parents=True, exist_ok=True)
         data = {"version": 2, "target": a.target, "source": source_commit(),
                 "files": sorted(rel_to_root(p, root) for p in plan.writes),
@@ -658,6 +711,8 @@ def cmd_install(a) -> int:
     if stale:
         verb = "Would remove" if a.dry_run else "Removed"
         print(f"{verb} {len(stale)} file(s) left over from the previous install.")
+    if legacy is not None:
+        print(f"Moved the earlier install from {legacy[0]} to {root}.")
     if conflicts:
         print(f"--force: overwrote {len(conflicts)} file(s) not installed by this tool."
               if not a.dry_run else f"--force: would overwrite {len(conflicts)} file(s).")
@@ -764,6 +819,10 @@ def main(argv=None) -> int:
                             help="with --skills: also add skills the selection only links to")
             sp.add_argument("--no-deps", action="store_true",
                             help="with --skills: install exactly the named skills")
+            sp.add_argument("--descriptions", choices=["full", "short"],
+                            help="skill descriptions to install: upstream's full text, or the "
+                            "compact ones in adapters/short_descriptions.json (default: short "
+                            "for codex and gemini, full elsewhere)")
             sp.add_argument("--force", action="store_true",
                             help="overwrite existing files this tool did not install")
             sp.add_argument("--dry-run", action="store_true")

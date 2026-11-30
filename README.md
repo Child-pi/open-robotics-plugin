@@ -109,8 +109,8 @@ installs exactly what you named.
 |---|---|---|---|---|
 | **Claude Code** | `claude` | `.claude/skills` + block in `CLAUDE.md` | `~/.claude/skills` + `~/.claude/CLAUDE.md` | installed and loaded in a live session; two skills run end to end |
 | **Google Antigravity** | `antigravity` | n/a | upstream plugin layout incl. MuJoCo Studio sidecar | layout matches upstream; not run inside Antigravity |
-| **OpenAI Codex CLI** | `codex` | `.agents/skills` + block in `AGENTS.md` | `~/.agents/skills` + `~/.codex/AGENTS.md` | paths from vendor docs; not run in the product |
-| **Gemini CLI** | `gemini` | `.gemini/skills` + block in `GEMINI.md` | `~/.gemini/skills` + `~/.gemini/GEMINI.md` | paths from vendor docs; not run in the product |
+| **OpenAI Codex CLI** | `codex` | `.agents/skills` + block in `AGENTS.md` | `~/.agents/skills` + `~/.codex/AGENTS.md` | **verified in the product: Codex CLI 0.165, all 19 skills loaded and 6/6 test requests matched** |
+| **Gemini CLI** | `gemini` | `.agents/skills` + block in `GEMINI.md` | `~/.agents/skills` + `~/.gemini/GEMINI.md` | **verified in the product: Gemini CLI 0.38, all 19 skills discovered, no conflicts** |
 | **Cursor** | `cursor` | `.cursor/skills` + `.cursor/rules/orp-safety.mdc` | `~/.cursor/skills` | paths from vendor docs; not run in the product |
 | **Windsurf** | `windsurf` | `.windsurf/skills` + `.windsurf/rules/orp-safety.md` | `~/.codeium/windsurf/skills` | paths from vendor docs; not run in the product |
 | **Cline** | `cline` | `.cline/skills` + `.clinerules/orp-safety.md` | `~/.cline/skills` | paths from vendor docs; not run in the product |
@@ -119,12 +119,16 @@ installs exactly what you named.
 | **ChatGPT** | `chatgpt` | `dist/chatgpt/` bundle, upload by hand | n/a | simulation and code only, no hardware access |
 
 Roo Code, opencode and Zed read `.agents/skills` according to their docs, so use `--target codex`
-for them. Every harness in the table except ChatGPT now loads `SKILL.md` folders natively, so the
+for them (opencode checked: all 19 skills discovered). Codex and Gemini CLI share one copy in
+`.agents/skills`, so installing both targets does not duplicate anything. Every harness in the table except ChatGPT now loads `SKILL.md` folders natively, so the
 skills are installed as real skills, not as rule files that point at them.
 
-"Paths from vendor docs" means the install locations were checked against each vendor's
-documentation in November 2026 and the generated files are covered by 20 automated tests
-(run in CI on Python 3.9 and 3.13), **not** that I opened that product and confirmed it behaves.
+"Verified in the product" means the installed skills were read back with the product's own
+tools (`codex debug prompt-input`, `gemini skills list`, `opencode debug skill`); for Codex the
+model was also asked to pick the skill for six requests. "Paths from vendor docs" means the
+install locations were checked against each vendor's documentation in November 2026 and the
+generated files are covered by 23 automated tests (run in CI on Python 3.9 and 3.13), **not**
+that I opened that product and confirmed it behaves.
 If your version differs, override the location with `--dest` and see
 [docs/harnesses.md](docs/harnesses.md). Corrections via issues are very welcome.
 
@@ -226,7 +230,7 @@ hardware" instruction. Start with `--dry-run` scripts and simulation before touc
 ## Limits you should know
 
 - **ChatGPT cannot reach USB or serial hardware.** Its bundle is for simulation, planning, code review and scripts you run locally.
-- Skills that call Gemini perception models need `GEMINI_API_KEY`, in every harness. Using another vision model means editing those scripts.
+- Skills that call Gemini perception models use `GEMINI_API_KEY` when it is set. Without it they fall back to saving the camera frames for the agent's own vision, which works in any harness whose model can read images.
 - The MuJoCo Studio sidecar is an Antigravity side panel and is only installed for `--target antigravity`. Elsewhere run `skills/mujoco-studio-sidecar/scripts/studiod.py` and open the local URL it prints. `sidecar://` links in skill text only resolve in Antigravity.
 - The seven MuJoCo API skills (`mujoco-python`, ...) are not included; install them from [google-deepmind/mujoco](https://github.com/google-deepmind/mujoco/tree/main/doc/skills).
 - Running `sim2real-gauntlet` needs extra setup because its own dependency list does not resolve; the working recipe is in the [run record](examples/sim2real-gauntlet-run/RUN_RECORD.md).
@@ -238,7 +242,8 @@ hardware" instruction. Start with `--dry-run` scripts and simulation before touc
 - [x] Root-cause analysis of the weakest case, sent upstream
 - [x] Native skill installs for Codex, Gemini CLI, Cursor, Windsurf, Cline and Copilot, with paths taken from vendor docs
 - [x] One-sentence install: paste a prompt and the agent installs the skills itself
-- [ ] Confirm those installs in the real products
+- [x] Codex, Gemini CLI and opencode checked in the real products
+- [ ] Confirm Cursor, Windsurf, Cline and Copilot in the real products
 - [ ] A one-command upstream sync that keeps `skills/` byte-identical
 - [ ] Real-robot demo footage (needs hardware; contributions welcome)
 

@@ -13,7 +13,7 @@ index into `AGENTS.md`.
 |---|---|---|
 | `claude` | `.claude/skills`, block in `CLAUDE.md` | `~/.claude/skills`, block in `~/.claude/CLAUDE.md` |
 | `codex` | `.agents/skills`, block in `AGENTS.md` | `~/.agents/skills`, block in `~/.codex/AGENTS.md` |
-| `gemini` | `.gemini/skills`, block in `GEMINI.md` | `~/.gemini/skills`, block in `~/.gemini/GEMINI.md` |
+| `gemini` | `.agents/skills`, block in `GEMINI.md` | `~/.agents/skills`, block in `~/.gemini/GEMINI.md` |
 | `cursor` | `.cursor/skills`, `.cursor/rules/orp-safety.mdc` | `~/.cursor/skills` |
 | `windsurf` | `.windsurf/skills`, `.windsurf/rules/orp-safety.md` | `~/.codeium/windsurf/skills` |
 | `cline` | `.cline/skills`, `.clinerules/orp-safety.md` | `~/.cline/skills` |
@@ -29,6 +29,11 @@ Other tools, per their docs: **Roo Code**, **opencode** and **Zed** read
 `.agents/skills` (and `~/.agents/skills`), so `--target codex` covers them.
 Gemini CLI, Cursor and Copilot read `.agents/skills` as well, so one
 `--target codex` project install serves several tools at once.
+
+`codex` and `gemini` share the same `.agents/skills` copy. Gemini CLI reads
+`.agents/skills` before `.gemini/skills`, and installing into both produced 19
+"skill conflict" warnings in Gemini CLI 0.38. An install left in
+`.gemini/skills` by an earlier version of this tool is moved on reinstall.
 
 ## What the installer changes in the copies
 
@@ -70,9 +75,20 @@ skill by name only, without a path, are not tracked.
 
 ## Known limits
 
-- **Skill-list budgets.** Codex caps the skill list at 2% of context or 8,000
-  characters, and the 19 descriptions here total about 8,000. If Codex shortens
-  them, install only what you need with `--skills`.
+- **Skill-list budgets.** Codex shortens every description evenly when the
+  skill list is long. With 196 skills installed, each was cut to about 40
+  characters; with only these 19, nothing was cut. The upstream descriptions
+  put the trigger ("Use when ...") at the end, so a cut leaves only the opening
+  words. `codex` and `gemini` therefore install the compact descriptions in
+  [`adapters/short_descriptions.json`](../adapters/short_descriptions.json),
+  whose first 40 characters name the robot or task on their own (2,600
+  characters in total instead of about 8,000). Use `--descriptions full` to
+  keep upstream's text, or `--descriptions short` for any other target. In a
+  six-request test Codex picked the right skill with both, so the gain is in
+  what survives a cut, not a measured change in accuracy.
+- **Duplicates across scopes.** opencode also reads `~/.claude/skills`. If the
+  `claude` target is installed at user scope and `codex` in a project, opencode
+  sees both copies and may use either.
 - **Name collisions.** Names such as `iteration` or `motion-planning` are
   generic. If you already have a skill folder with the same name, install stops
   and lists it. Rename yours, or pass `--force` to replace it.
@@ -103,8 +119,23 @@ no overwriting of foreign files, stale-file cleanup on reinstall, relative
 links resolve in every layout, no machine paths in project files, frontmatter
 within the Agent Skills spec limits), and a live Claude Code session.
 
-Not verified here: any real robot, and live sessions in every harness other
-than Claude Code. Install paths were taken from vendor documentation in
+Checked in the product on 2026-11-30, by installing into a scratch project
+and reading the result back with each tool's own command (no model call):
+
+| Tool | Command | Result |
+|---|---|---|
+| Codex CLI 0.165 | `codex debug prompt-input` | 19/19 skills listed from `.agents/skills`; full compact descriptions in a clean home, about 40 characters each with 196 skills installed |
+| Gemini CLI 0.38 | `gemini skills list --all` | 19/19 discovered from `.agents/skills`, 0 conflicts (19 before the shared-folder change) |
+| opencode | `opencode debug skill` | 19/19 discovered |
+
+Codex was also asked, through `codex exec` in a read-only sandbox, which
+skill fits each of six requests (MJCF audit, Franka Duo homing, cube into
+bowl, SO-101 calibration, wrist-camera alignment, perturbation stress test).
+It answered correctly 6/6 with the compact descriptions and 6/6 with
+upstream's.
+
+Not verified here: any real robot, and Cursor, Windsurf, Cline and Copilot,
+which were not available on the test machine. Install paths were taken from vendor documentation in
 November 2026:
 
 - Codex: <https://learn.chatgpt.com/docs/build-skills>
