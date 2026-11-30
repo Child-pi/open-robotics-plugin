@@ -231,7 +231,8 @@ hardware" instruction. Start with `--dry-run` scripts and simulation before touc
 
 - **ChatGPT cannot reach USB or serial hardware.** Its bundle is for simulation, planning, code review and scripts you run locally.
 - Skills that call Gemini perception models use `GEMINI_API_KEY` when it is set. Without it they fall back to saving the camera frames for the agent's own vision, which works in any harness whose model can read images.
-- The MuJoCo Studio sidecar is an Antigravity side panel and is only installed for `--target antigravity`. Elsewhere run `skills/mujoco-studio-sidecar/scripts/studiod.py` and open the local URL it prints. `sidecar://` links in skill text only resolve in Antigravity.
+- The MuJoCo Studio sidecar is an Antigravity side panel and is only installed for `--target antigravity`. Elsewhere the agent runs `studiod.py` and you open the URL it gives you in a browser. Checked outside Antigravity with `mujoco` 4.0.1: the viewer renders, hot reload and the context API work. `sidecar://` links in skill text only resolve in Antigravity.
+- **The Studio viewer is open to your local network.** `mujoco` 4.0.1 binds it on all interfaces with no password and no option to change that, so anyone on the same network can watch it and see logs and file paths. Stop the daemon when you are done; on shared networks use a firewall.
 - The seven MuJoCo API skills (`mujoco-python`, ...) are not included; install them from [google-deepmind/mujoco](https://github.com/google-deepmind/mujoco/tree/main/doc/skills).
 - Running `sim2real-gauntlet` needs extra setup because its own dependency list does not resolve; the working recipe is in the [run record](examples/sim2real-gauntlet-run/RUN_RECORD.md).
 

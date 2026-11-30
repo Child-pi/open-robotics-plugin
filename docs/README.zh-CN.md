@@ -61,6 +61,7 @@ python3 tools/orp.py status                                          # 查看装
 - ChatGPT 访问不到 USB/串口,不能控制真机。Custom GPT 最多 20 个知识文件,打包结果正好控制在 20 个以内。
 - Claude Code、Codex CLI 0.165、Gemini CLI 0.38、opencode 已在产品里实测:19 个技能全部加载,Codex 对 6 个测试请求全部选中正确技能。Cursor、Windsurf、Cline、Copilot 的路径取自各家官方文档(2026 年 11 月),尚未实测;版本不同时用 `--dest` 覆盖。
 - Codex 和 Gemini CLI 共用 `.agents/skills` 一份副本,两个都装也不会重复或冲突;旧版装在 `.gemini/skills` 的副本重装时会自动迁移。
-- MuJoCo Studio sidecar 只适用于 Antigravity;其他工具直接运行 `studiod.py`。
+- MuJoCo Studio 侧边面板只在 Antigravity 里有;其他工具由 agent 运行 `studiod.py`,你在浏览器里打开它给的地址。已用 `mujoco` 4.0.1 实测:画面正常渲染,热重载和上下文接口都可用。
+- 注意:`mujoco` 4.0.1 的 Studio 查看器监听所有网卡且没有密码(无参数可改),同一局域网的人能打开并看到日志和文件路径。用完请停掉,在公共网络上请开防火墙。
 - 调用 Gemini 感知的技能在设置了 `GEMINI_API_KEY` 时走 Gemini;没设置时自动保存相机画面交给 agent 自己的视觉能力看,任何能读图的工具都可用。
 - Codex 会在技能很多时把每条描述均匀截短(实测 196 个技能时只剩约 40 字符)。`codex`、`gemini` 目标默认安装精简描述(`adapters/short_descriptions.json`),保证前 40 字符就能说明用途;想要上游原文用 `--descriptions full`。上游源文件不会被修改。

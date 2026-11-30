@@ -107,8 +107,10 @@ skill by name only, without a path, are not tracked.
   flat files with the smallest skills merged into one. Projects on the free
   plan take 5 files; concatenate the bundle yourself there.
 - **MuJoCo Studio.** The sidecar pane exists only in Antigravity. Elsewhere the
-  agent starts `studiod.py` and gives you a localhost URL. That path has not
-  been verified outside Antigravity.
+  agent starts `studiod.py` and gives you a localhost URL to open in a
+  browser; see the check below. The viewer port listens on all network
+  interfaces without a password (`mujoco` 4.0.1 hard-codes this), so it is
+  visible to the local network while it runs.
 - **Windows** is not covered by CI.
 
 ## Verified and not verified
@@ -127,6 +129,17 @@ and reading the result back with each tool's own command (no model call):
 | Codex CLI 0.165 | `codex debug prompt-input` | 19/19 skills listed from `.agents/skills`; full compact descriptions in a clean home, about 40 characters each with 196 skills installed |
 | Gemini CLI 0.38 | `gemini skills list --all` | 19/19 discovered from `.agents/skills`, 0 conflicts (19 before the shared-folder change) |
 | opencode | `opencode debug skill` | 19/19 discovered |
+
+MuJoCo Studio outside Antigravity, checked on 2026-11-30 with `mujoco` 4.0.1
+and Python 3.12 on macOS: installed `mujoco-studio-sidecar` with
+`--target claude`, then followed `harness_notes.md`. `studiod.py
+--workspace_dir=...` scaffolded the starter workspace; `/_studio/status`
+reported `viewer_http_port`; the page at that port rendered the toy-drop
+scene at 60 FPS with its control panel and no errors; editing
+`sim_plugin.py` hot-reloaded the scene without restarting (a toy colour
+change appeared in place); `/_studio/context?fresh=1` returned live
+`qpos` and `qvel`. The viewer port answered from the machine's LAN address;
+the control port did not.
 
 Codex was also asked, through `codex exec` in a read-only sandbox, which
 skill fits each of six requests (MJCF audit, Franka Duo homing, cube into

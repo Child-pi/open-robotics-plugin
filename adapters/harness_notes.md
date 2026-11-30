@@ -39,14 +39,22 @@ install the missing skill.
 
 ## Things that only exist in Antigravity
 
-- **Aux pane / MuJoCo Studio sidecar.** There is no side pane here. Start
-  `studiod` as the skill describes, read `viewer_http_port` from
-  `/_studio/status`, and give the user `http://127.0.0.1:<viewer_http_port>`
-  to open in a browser. This path is not verified outside Antigravity: if the
-  page does not load, say so and fall back to captured frames or a rendered
-  video. Ignore steps that wait for `sidecar.json`. Environment variables
-  `PLUGIN_DATA` and `ANTIGRAVITY_EXECUTABLE_DATA_DIR` are unset here; pass the
-  workspace directory explicitly where the skill allows it.
+- **Aux pane / MuJoCo Studio sidecar.** There is no side pane here; the
+  user opens the viewer in a browser instead. This works (checked with
+  `mujoco` 4.0.1 on macOS): start `studiod` as the skill describes, passing
+  `--workspace_dir` explicitly, read `viewer_http_port` from
+  `/_studio/status`, and give the user `http://127.0.0.1:<viewer_http_port>`.
+  The page needs a few seconds to download the viewer and model before the
+  scene appears. Hot reload and `/_studio/context` behave as the skill
+  describes. Ignore steps that wait for `sidecar.json`. Environment variables
+  `PLUGIN_DATA` and `ANTIGRAVITY_EXECUTABLE_DATA_DIR` are unset here, so
+  runtime files go to the system temp folder.
+- **The Studio viewer is reachable from the local network.** `mujoco` 4.0.1
+  binds the viewer port on all interfaces with no password, and there is no
+  option to change that; anyone on the same network can open it and see
+  logs and file paths. (The control port is local only.) Tell the user this
+  when you start `studiod`, and stop the daemon when they are done. On a
+  shared or public network, suggest the system firewall.
 - **`gemini-*` models and `GEMINI_API_KEY`.** Perception helpers call the
   Gemini API when the key is set. Without the key, follow the fallback the
   skill describes: save the camera frames and inspect them with your own
