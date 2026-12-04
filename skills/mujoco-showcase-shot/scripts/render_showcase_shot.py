@@ -1037,8 +1037,43 @@ def _register_filament_vfs_providers() -> bool:
   return False
 
 
+def _probe_filament_config_safe(api_name: str, software: bool | None) -> bool:
+  """Probes mjrf.Context creation in a subprocess so C++ SIGABRT cannot crash the caller."""
+  sw_expr = "" if software is None else f", software_rendering={software!r}"
+  script_dir = os.path.dirname(os.path.abspath(__file__))
+  probe_code = (
+      "import importlib, sys\n"
+      f"sys.path.insert(0, {script_dir!r})\n"
+      "import render_showcase_shot as rss\n"
+      "if not rss._register_filament_vfs_providers():\n"
+      "    sys.exit(2)\n"
+      "mjrf = importlib.import_module('mujoco.mjrf')\n"
+      f"cfg = mjrf.ContextConfig(graphics_api=mjrf.GraphicsApi.{api_name}{sw_expr})\n"
+      "ctx = mjrf.Context(cfg)\n"
+      "sys.exit(0)\n"
+  )
+  try:
+    res = subprocess.run(
+        [sys.executable, "-c", probe_code],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=8,
+        check=False,
+    )
+    return res.returncode == 0
+  except Exception:  # pylint: disable=broad-exception-caught
+    return False
+
+
 def _create_filament_context() -> Any:
   """Creates an offscreen mjrf.Context across macOS, GPU, and headless Linux."""
+  if os.environ.get("MUJOCO_SHOWCASE_DISABLE_FILAMENT", "").strip().lower() in (
+      "1",
+      "true",
+      "yes",
+  ):
+    return None
+
   if not _HAS_FILAMENT or mjrf is None:
     return None
 
@@ -1051,25 +1086,26 @@ def _create_filament_context() -> Any:
     # On macOS, Filament allocates its own offscreen NSOpenGLContext via
     # PlatformCocoaGL; falling through to Vulkan without a loader aborts in
     # C++ rather than raising a Python exception.
-    configs = [
-        mjrf.ContextConfig(graphics_api=mjrf.GraphicsApi.GRAPHICS_API_OPENGL)
-    ]
+    spec_list: list[tuple[str, bool | None]] = [("GRAPHICS_API_OPENGL", None)]
   else:
-    configs = [
-        mjrf.ContextConfig(graphics_api=mjrf.GraphicsApi.GRAPHICS_API_DEFAULT),
-        mjrf.ContextConfig(graphics_api=mjrf.GraphicsApi.GRAPHICS_API_OPENGL),
-        mjrf.ContextConfig(
-            graphics_api=mjrf.GraphicsApi.GRAPHICS_API_VULKAN,
-            software_rendering=False,
-        ),
-        mjrf.ContextConfig(
-            graphics_api=mjrf.GraphicsApi.GRAPHICS_API_VULKAN,
-            software_rendering=True,
-        ),
+    spec_list = [
+        ("GRAPHICS_API_DEFAULT", None),
+        ("GRAPHICS_API_OPENGL", None),
+        ("GRAPHICS_API_VULKAN", False),
+        ("GRAPHICS_API_VULKAN", True),
     ]
-  for cfg in configs:
+
+  headless_linux = sys.platform != "darwin" and not os.environ.get("DISPLAY")
+  for api_name, sw in spec_list:
+    if headless_linux and not _probe_filament_config_safe(api_name, sw):
+      continue
     try:
-      return mjrf.Context(cfg)
+      kwargs: dict[str, Any] = {
+          "graphics_api": getattr(mjrf.GraphicsApi, api_name)
+      }
+      if sw is not None:
+        kwargs["software_rendering"] = sw
+      return mjrf.Context(mjrf.ContextConfig(**kwargs))
     except Exception:  # pylint: disable=broad-exception-caught
       continue
   return None
