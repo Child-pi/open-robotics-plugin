@@ -10,11 +10,12 @@
 [![Skills](https://img.shields.io/badge/skills-27-8A2BE2)](#whats-inside)
 [![Harness targets](https://img.shields.io/badge/harness%20targets-10-2EA44F)](#works-with)
 [![Simulation only](https://img.shields.io/badge/showcase-MuJoCo%20simulation-orange)](#showcase)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Child-pi/open-robotics-plugin/blob/main/colab/open_robotics_plugin_demo.ipynb)
 
 **Teach any coding agent to do robotics.** MuJoCo simulation, perception, motion planning,
 sim-to-real checks and robot bring-up, installed into the agent you already use with one command.
 
-[Quick start](#quick-start) · [Works with](#works-with) · [Showcase](#showcase) · [What's inside](#whats-inside) · [Safety](#real-robot-safety) · [中文](docs/README.zh-CN.md)
+[Quick start](#quick-start) · [Colab Demo](#google-colab--google-drive-demo) · [Works with](#works-with) · [Showcase](#showcase) · [What's inside](#whats-inside) · [Safety](#real-robot-safety) · [中文](docs/README.zh-CN.md)
 
 <br/>
 
@@ -41,6 +42,15 @@ really tied to one tool. This project is the adapter layer that was missing:
 > adapted from upstream; see [NOTICE](NOTICE).
 
 ## Quick start
+
+### Google Colab + Google Drive Demo
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Child-pi/open-robotics-plugin/blob/main/colab/open_robotics_plugin_demo.ipynb)
+
+Want to try the skills in the cloud before installing locally? Open [`colab/open_robotics_plugin_demo.ipynb`](colab/open_robotics_plugin_demo.ipynb) in Google Colab:
+- Authenticates and mounts **Google Drive** (`/content/drive/MyDrive/open_robotics_plugin_demo/`) via OAuth to persist all outputs.
+- Runs `tools/orp.py` unit tests and multi-target skill installation (`gemini` + `claude`), `mujoco-audit` 10-scenario physics scorecards & contact sheets, `mujoco-showcase-shot` side-by-side 360° turntable video, and `motion-planning` 6-DoF I2RT YAM obstacle-avoidance trajectory simulation.
+- Pre-verified outputs and instructions: [`colab/README.md`](colab/README.md).
 
 ### Let your agent install it: one sentence
 

@@ -1,0 +1,28 @@
+{
+  "robot": "i2rt_yam",
+  "planner": "Bi-RRT-Connect (open-robotics-plugin/motion-planning)",
+  "pick_pos_m": [
+    0.3,
+    -0.22,
+    0.1
+  ],
+  "place_pos_m": [
+    0.3,
+    0.22,
+    0.1
+  ],
+  "obstacle_center_m": [
+    0.3,
+    0.0,
+    0.14
+  ],
+  "obstacle_half_extents_m": [
+    0.06,
+    0.025,
+    0.12
+  ],
+  "waypoints_count": 6,
+  "trajectory_frames": 352,
+  "pick_pos_err_m": 0.000125,
+  "place_pos_err_m": 0.000128
+}

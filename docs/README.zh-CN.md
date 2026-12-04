@@ -1,6 +1,10 @@
 # open-robotics-plugin(中文)
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Child-pi/open-robotics-plugin/blob/main/colab/open_robotics_plugin_demo.ipynb)
+
 把机器人 agent 技能(MuJoCo 仿真、感知、运动规划、sim2real、真机 bring-up)一次安装到多种 agent 工具里:Claude Code、Antigravity、Codex、Gemini CLI、Cursor、Windsurf、Cline、Copilot、任意读 AGENTS.md 的工具,以及 ChatGPT(仅限仿真和代码,手动上传)。
+
+> **Google Colab + Google Drive 云端实测 Demo**：点击打开 [`colab/open_robotics_plugin_demo.ipynb`](../colab/open_robotics_plugin_demo.ipynb)（详见 [`colab/README.md`](../colab/README.md)），一键完成 Google Drive OAuth 认证挂载，并将 `orp.py` 安装报告、`mujoco-audit` 10 场景物理诊断图、`mujoco-showcase-shot` 360° 对比影片与 6-DoF YAM 机械臂避障仿真影片自动保存至云端硬盘。
 
 共 27 个技能:19 个来自 Google DeepMind 的 robotics-antigravity-plugin,8 个是 MuJoCo 仓库自带的官方技能(`mujoco-python`、`mujoco-spec-editing`、`mujoco-rendering`、`mujoco-studio`、`mujoco-gui`、`mujoco-accelerated`、`mujoco-parity`、`mujoco-deformables`),均为 Apache-2.0,详见 NOTICE。官方 MuJoCo 技能由 `tools/sync_mujoco_skills.py` 从上游固定版本导入,只改写了链接;装 `mujoco-studio-sidecar` 时会自动带上它依赖的 `mujoco-studio`;`--target antigravity` 默认不装这 8 个,因为 Antigravity 应用商店已经自带。本项目与 Google 无关联。
 

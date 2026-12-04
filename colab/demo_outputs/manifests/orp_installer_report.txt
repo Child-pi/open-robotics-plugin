@@ -1,0 +1,54 @@
+=== UNIT TESTS ===
+.........................
+----------------------------------------------------------------------
+Ran 25 tests in 5.330s
+
+OK
+
+=== LIST ===
+Targets:
+  claude       Claude Code (.claude/skills + CLAUDE.md)  [scope: project, user]
+  codex        OpenAI Codex CLI (.agents/skills + AGENTS.md; also Roo, opencode, Zed)  [scope: project, user]
+  gemini       Gemini CLI (.gemini/skills + GEMINI.md)  [scope: project, user]
+  antigravity  Google Antigravity (upstream plugin layout + sidecar)  [scope: user]
+  cursor       Cursor (.cursor/skills + always-on safety rule)  [scope: project, user]
+  windsurf     Windsurf (.windsurf/skills + always-on safety rule)  [scope: project, user]
+  cline        Cline (.cline/skills + .clinerules safety rule)  [scope: project, user]
+  copilot      GitHub Copilot (.github/skills + copilot-instructions.md)  [scope: project, user]
+  agents-md    Fallback: no skill loader, reads AGENTS.md (orp/ + index)  [scope: project, user]
+  chatgpt      ChatGPT Custom GPT / Project bundle (manual upload)  [scope: project]
+
+Skills:
+  blender-creation
+  fr3-duo-control  [hardware]
+  i2rt-yam-bringup  [hardware]
+  i2rt-yam-ik
+  iteration  [hardware]
+  motion-planning
+  mujoco-accelerated  [official MuJoCo]
+  mujoco-audit
+  mujoco-deformables  [official MuJoCo]
+  mujoco-gui  [official MuJoCo]
+  mujoco-parity  [official MuJoCo]
+  mujoco-playground  [hardware]
+  mujoco-playground-rl
+  mujoco-python  [official MuJoCo]
+  mujoco-rendering  [official MuJoCo]
+  mujoco-showcase-shot
+  mujoco-spec-editing  [official MuJoCo]
+  mujoco-studio  [official MuJoCo]
+  mujoco-studio-sidecar
+  pick-and-place  [hardware]
+  rgb-object-localization
+  share-example
+  sim2real-gauntlet
+  sim2real-iteration
+  so101-bringup  [hardware]
+  visual-servoing  [hardware]
+  workspace-calibration  [hardware]
+
+=== STATUS ===
+claude [dest] /Users/childpi/.gemini/antigravity-cli/brain/5c7886b4-6f67-4c1e-a779-c16ee4c08454/scratch/demo_exec_ws
+  27 skills, 104 files, source 991d6dd (current)
+gemini [dest] /Users/childpi/.gemini/antigravity-cli/brain/5c7886b4-6f67-4c1e-a779-c16ee4c08454/scratch/demo_exec_ws
+  27 skills, 104 files, source 991d6dd (current)
